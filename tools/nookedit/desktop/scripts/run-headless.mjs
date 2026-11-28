@@ -46,6 +46,7 @@ const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nookedit-headless-'));
 const reportPath = path.join(workDir, `report-${stamp}.json`);
 const libraryRoot = path.join(workDir, 'library');
 const pdfPath = path.join(here, '..', 'public', 'fixtures', '100-pages.pdf');
+const formPath = path.join(here, '..', 'public', 'fixtures', 'form-sample.pdf');
 
 if (!skipLibrary) fs.mkdirSync(libraryRoot, { recursive: true });
 
@@ -56,6 +57,7 @@ const env = { ...process.env, NOOKEDIT_HEADLESS_REPORT: reportPath };
 if (!skipLibrary) {
   env.NOOKEDIT_HEADLESS_LIBRARY_ROOT = libraryRoot;
   if (fs.existsSync(pdfPath)) env.NOOKEDIT_HEADLESS_PDF_PATH = pdfPath;
+  if (fs.existsSync(formPath)) env.NOOKEDIT_HEADLESS_FORM_PATH = formPath;
 }
 
 const child = spawn(exe, [], { env, stdio: 'inherit' });
@@ -144,6 +146,28 @@ if (report.pdfPageOps) {
   }
 }
 
+if (report.pdfForms) {
+  const {
+    fieldCount,
+    values,
+    formSaved,
+    rotationAfterPageEdit,
+    fieldsAfterPageEdit,
+    formSurvived,
+  } = report.pdfForms;
+  console.log(
+    `pdf forms: fields=${fieldCount} values=${JSON.stringify(values)} ` +
+      `saved=${formSaved} rotation=${rotationAfterPageEdit} ` +
+      `fieldsAfterPageEdit=${fieldsAfterPageEdit} survived=${formSurvived}`,
+  );
+
+  if (!formSaved || !formSurvived || rotationAfterPageEdit !== 90) {
+    process.exitCode = 1;
+    console.error('pdf form check failed');
+  }
+}
+
+if (report.pdfFormsError) console.error(`pdf forms error: ${report.pdfFormsError}`);
 if (report.ipcError) console.error(`ipc error: ${report.ipcError}`);
 if (report.pdfViewerError) console.error(`pdf viewer error: ${report.pdfViewerError}`);
 if (report.pdfPageOpsError) console.error(`pdf page ops error: ${report.pdfPageOpsError}`);

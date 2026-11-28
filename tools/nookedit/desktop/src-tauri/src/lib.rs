@@ -18,6 +18,7 @@ struct HeadlessConfig {
     report_path: String,
     library_root: Option<String>,
     pdf_path: Option<String>,
+    form_path: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -188,6 +189,7 @@ fn headless_config() -> Option<HeadlessConfig> {
         report_path,
         library_root: std::env::var("NOOKEDIT_HEADLESS_LIBRARY_ROOT").ok(),
         pdf_path: std::env::var("NOOKEDIT_HEADLESS_PDF_PATH").ok(),
+        form_path: std::env::var("NOOKEDIT_HEADLESS_FORM_PATH").ok(),
     })
 }
 

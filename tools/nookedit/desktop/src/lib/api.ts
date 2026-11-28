@@ -30,6 +30,7 @@ export type HeadlessConfig = {
   reportPath: string;
   libraryRoot: string | null;
   pdfPath: string | null;
+  formPath: string | null;
 };
 
 export const api = {

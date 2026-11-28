@@ -98,10 +98,10 @@ export async function runHeadless(config: HeadlessConfig) {
         rendered: true,
       };
 
-      // Exercise the same reducer, pdf-lib rewrite, and binary save the UI
+      // Exercise the same reducer, pdf.js page rewrite, and binary save the UI
       // uses: rotate, duplicate, move, delete, then undo the delete.
       try {
-        const { buildPdfBytes, identityPlan, planReducer } = await import(
+        const { buildEditedPdfBytes, identityPlan, planReducer } = await import(
           './lib/pdf-pages'
         );
 
@@ -121,8 +121,8 @@ export async function runHeadless(config: HeadlessConfig) {
         state = planReducer(state, { type: 'undo' });
         const pagesAfterUndo = state.plan.length;
 
-        const plannedBytes = await buildPdfBytes(
-          bytes,
+        const plannedBytes = await buildEditedPdfBytes(
+          pdf,
           state.plan,
           pdf.numPages,
         );
@@ -174,6 +174,149 @@ export async function runHeadless(config: HeadlessConfig) {
       await loadingTask.destroy();
     } catch (error) {
       report.pdfViewerError = describeError(error);
+    }
+  }
+
+  // Fill a real AcroForm through the same helpers the viewer uses, save it
+  // through pdf.js, then make a page edit on top and verify both survived.
+  if (config.formPath && config.libraryRoot) {
+    const root = config.libraryRoot;
+
+    try {
+      const outcome = await api.importDocuments(root, [config.formPath]);
+      const record = outcome.imported[0];
+      if (!record) {
+        throw new Error(outcome.errors[0] ?? 'The form fixture was not imported.');
+      }
+
+      const {
+        applyFormChanges,
+        applyFormValue,
+        formValuesOf,
+        readFormFields,
+      } = await import('./lib/pdf-forms');
+      const { buildEditedPdfBytes, identityPlan, planReducer } = await import(
+        './lib/pdf-pages'
+      );
+      const { pdfjs } = await import('./lib/pdf');
+
+      const openPdf = async () => {
+        const source = await api.readDocumentBytes(root, record.id);
+        const task = pdfjs.getDocument({
+          data: new Uint8Array(source).slice(),
+        });
+        return { task, pdf: await task.promise };
+      };
+
+      const first = await openPdf();
+      const fields = await readFormFields(first.pdf);
+      const baseline = formValuesOf(fields);
+      const values = { ...baseline };
+      const byName = new Map(fields.map((field) => [field.name, field]));
+
+      const setField = (name: string, value: string | boolean) => {
+        const field = byName.get(name);
+        if (!field) throw new Error(`Missing form field ${name}.`);
+        values[field.key] = value;
+        applyFormValue(first.pdf, field, value);
+      };
+
+      const notes = 'Filled by the headless check.\nSecond line.';
+      setField('applicant.name', 'Ada Lovelace');
+      setField('applicant.notes', notes);
+      setField('applicant.agree', true);
+      setField('applicant.colour', 'blue');
+      setField('applicant.plan', 'pro');
+
+      applyFormChanges(first.pdf, fields, values, baseline);
+      const formBytes = await buildEditedPdfBytes(
+        first.pdf,
+        identityPlan(first.pdf.numPages),
+        first.pdf.numPages,
+        true,
+      );
+      await first.task.destroy();
+      await api.saveDocumentBytes(root, record.id, formBytes);
+
+      const saved = await openPdf();
+      const savedFields = await readFormFields(saved.pdf);
+      const savedValues = formValuesOf(savedFields);
+      const valueOf = (
+        list: typeof savedFields,
+        listValues: typeof savedValues,
+        name: string,
+      ) => {
+        const field = list.find((candidate) => candidate.name === name);
+        return field ? listValues[field.key] : undefined;
+      };
+
+      const formSaved =
+        valueOf(savedFields, savedValues, 'applicant.name') === 'Ada Lovelace' &&
+        valueOf(savedFields, savedValues, 'applicant.notes') === notes &&
+        valueOf(savedFields, savedValues, 'applicant.agree') === true &&
+        valueOf(savedFields, savedValues, 'applicant.colour') === 'blue' &&
+        valueOf(savedFields, savedValues, 'applicant.plan') === 'pro';
+
+      // Now edit a field and rotate the page in one save. This is the path
+      // where pdf.js extractPages() and pdf-lib have to cooperate.
+      const savedNotes = savedFields.find(
+        (field) => field.name === 'applicant.notes',
+      );
+      if (!savedNotes) throw new Error('Missing notes field after saving.');
+
+      const rotatedNotes = 'Edited after a page rotation.';
+      applyFormValue(saved.pdf, savedNotes, rotatedNotes);
+
+      let state = {
+        plan: identityPlan(saved.pdf.numPages),
+        history: [] as ReturnType<typeof identityPlan>[],
+      };
+      state = planReducer(state, { type: 'rotate', index: 0, delta: 90 });
+
+      const editedBytes = await buildEditedPdfBytes(
+        saved.pdf,
+        state.plan,
+        saved.pdf.numPages,
+        true,
+      );
+      await saved.task.destroy();
+      await api.saveDocumentBytes(root, record.id, editedBytes);
+
+      const edited = await openPdf();
+      const rotations: number[] = [];
+      for (let number = 1; number <= edited.pdf.numPages; number += 1) {
+        rotations.push((await edited.pdf.getPage(number)).rotate);
+      }
+
+      const editedFields = await readFormFields(edited.pdf);
+      const editedValues = formValuesOf(editedFields);
+
+      report.pdfForms = {
+        fieldCount: fields.length,
+        fieldNames: fields.map((field) => field.name),
+        values: {
+          name: valueOf(savedFields, savedValues, 'applicant.name') ?? null,
+          notes: valueOf(savedFields, savedValues, 'applicant.notes') ?? null,
+          agree: valueOf(savedFields, savedValues, 'applicant.agree') ?? null,
+          colour: valueOf(savedFields, savedValues, 'applicant.colour') ?? null,
+          plan: valueOf(savedFields, savedValues, 'applicant.plan') ?? null,
+        },
+        formSaved,
+        rotationAfterPageEdit: rotations[0] ?? null,
+        fieldsAfterPageEdit: editedFields.length,
+        formSurvived:
+          valueOf(editedFields, editedValues, 'applicant.name') ===
+            'Ada Lovelace' &&
+          valueOf(editedFields, editedValues, 'applicant.notes') ===
+            rotatedNotes &&
+          valueOf(editedFields, editedValues, 'applicant.agree') === true &&
+          valueOf(editedFields, editedValues, 'applicant.colour') === 'blue' &&
+          valueOf(editedFields, editedValues, 'applicant.plan') === 'pro',
+      };
+
+      await edited.task.destroy();
+    } catch (error) {
+      report.pdfFormsError = describeError(error);
     }
   }
 
