@@ -603,6 +603,139 @@ button.back {
   min-height: 0;
 }
 
+.pdf-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.pdf-body > .pdf-scroll,
+.pdf-body > .pdf-grid {
+  flex: 1;
+  min-width: 0;
+}
+
+.pdf-form-panel {
+  display: flex;
+  flex: 0 0 300px;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.pdf-form-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 16px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.pdf-form-header h2 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.pdf-form-header span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pdf-form-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 2px 16px 16px;
+  overflow: auto;
+}
+
+.pdf-form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+}
+
+.pdf-form-group:first-child {
+  border-top: none;
+}
+
+.pdf-form-page {
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.pdf-form-page:hover {
+  text-decoration: underline;
+}
+
+.pdf-form-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pdf-form-row > span:first-child,
+.pdf-form-fieldset legend {
+  color: var(--text);
+}
+
+.pdf-form-row input:not([type='checkbox']):not([type='radio']),
+.pdf-form-row select,
+.pdf-form-row textarea {
+  width: 100%;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  outline: none;
+  background: #0d0f11;
+  color: var(--text);
+  font: inherit;
+}
+
+.pdf-form-row input:focus,
+.pdf-form-row select:focus,
+.pdf-form-row textarea:focus {
+  border-color: var(--accent);
+}
+
+.pdf-form-row textarea {
+  resize: vertical;
+}
+
+.pdf-form-inline {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.pdf-form-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.pdf-form-fieldset legend {
+  margin-bottom: 2px;
+  padding: 0;
+}
+
 .pdf-toolbar {
   display: flex;
   flex-wrap: wrap;
