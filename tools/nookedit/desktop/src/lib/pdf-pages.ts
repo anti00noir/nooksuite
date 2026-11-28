@@ -1,5 +1,14 @@
-import type { PDFDocument } from 'pdf-lib';
-import type { PDFPageProxy } from 'pdfjs-dist';
+import type {
+  PDFDocumentLoadingTask,
+  PDFDocumentProxy,
+  PDFPageProxy,
+} from 'pdfjs-dist';
+import type {
+  PDFArray,
+  PDFDocument,
+  PDFRef,
+} from 'pdf-lib';
+import { pdfjs } from './pdf';
 
 /**
  * One page in the edited document. `source` points at the page in the PDF the
@@ -131,86 +140,136 @@ export function planReducer(state: PlanState, action: PlanAction): PlanState {
   }
 }
 
-export type PdfSourceBytes = ArrayBuffer | Uint8Array;
-
 /**
- * Rewrite `sourceBytes` in the plan's page order and bake in rotations.
+ * Build the bytes for a page plan, carrying form fields and outlines along.
  *
- * pdf-lib's `copyPages` is the supported way to reorder pages. It does not
- * carry over acroforms or outlines, which is documented in the README; page
- * annotations that live on copied pages are copied with the page.
+ * An unchanged plan is saved through pdf.js, which writes an incremental update
+ * and keeps every catalog entry intact. A changed plan uses pdf.js
+ * `extractPages()` to rebuild the page tree; unlike pdf-lib's `copyPages()` it
+ * keeps acroforms and outlines.
+ *
+ * `extractPages()` has two limitations this function works around:
+ *
+ * - It reads field values from the page tree, not from `AnnotationStorage`, so
+ *   pending form edits must be baked with `saveDocument()` first and the result
+ *   reopened before extracting.
+ * - It drops the `Parent` links between form fields and their widgets, which
+ *   turns `applicant.name` into `name`. pdf-lib restores those links after the
+ *   extraction, and also bakes extra page rotations, because `extractPages()`
+ *   cannot rotate.
+ *
+ * `hasFormFields` lets callers skip the pdf-lib pass for form-free documents.
  */
-export async function buildPdfBytes(
-  sourceBytes: PdfSourceBytes,
+export async function buildEditedPdfBytes(
+  pdf: PDFDocumentProxy,
   plan: PagePlan,
   sourcePageCount: number,
+  hasFormFields = false,
 ): Promise<Uint8Array> {
   if (plan.length === 0) {
     throw new Error('A PDF must keep at least one page.');
   }
 
   if (isIdentityPlan(plan, sourcePageCount)) {
-    return sourceBytes instanceof Uint8Array
-      ? sourceBytes
-      : new Uint8Array(sourceBytes);
+    return pdf.saveDocument();
   }
 
-  // pdf-lib is only needed when the user actually saves or exports an edit, so
-  // keep it out of the viewer's initial chunk.
-  const { PDFDocument, degrees } = await import('pdf-lib');
+  let source = pdf;
+  let baked: PDFDocumentLoadingTask | null = null;
 
-  const source = await PDFDocument.load(sourceBytes);
-  const output = await PDFDocument.create();
-  const pages = await output.copyPages(
-    source,
-    plan.map((entry) => entry.source),
-  );
-
-  pages.forEach((page, index) => {
-    output.addPage(page);
-    const extra = plan[index].rotation;
-    if (extra) {
-      page.setRotation(degrees(normalizeRotation(page.getRotation().angle + extra)));
+  if (pdf.annotationStorage.size > 0) {
+    // Persist widget values into the document first: extractPages() rebuilds
+    // pages from the document tree and would otherwise drop pending edits.
+    const formBytes = await pdf.saveDocument();
+    baked = pdfjs.getDocument({ data: formBytes.slice() });
+    try {
+      source = await baked.promise;
+    } catch (cause) {
+      await baked.destroy();
+      throw cause;
     }
-  });
+  }
 
-  copyMetadata(source, output);
+  try {
+    const bytes = await source.extractPages(
+      plan.map((entry, index) => ({
+        document: null,
+        includePages: [entry.source],
+        pageIndices: [index],
+      })),
+    );
 
-  return output.save();
+    if (!bytes) {
+      throw new Error('Could not rebuild the PDF with the edited pages.');
+    }
+
+    return finalizeExtractedBytes(bytes, plan, hasFormFields);
+  } finally {
+    await baked?.destroy();
+  }
 }
 
-function copyMetadata(source: PDFDocument, output: PDFDocument) {
-  const copy = (
-    read: () => string | undefined,
-    write: (value: string) => void,
-  ) => {
-    const value = read();
-    if (value) write(value);
+async function finalizeExtractedBytes(
+  bytes: Uint8Array,
+  plan: PagePlan,
+  hasFormFields: boolean,
+): Promise<Uint8Array> {
+  const needsRotation = plan.some((entry) => entry.rotation !== 0);
+  if (!needsRotation && !hasFormFields) return bytes;
+
+  // pdf-lib is only needed for page edits that rotate pages or touch a form, so
+  // keep it out of the viewer's initial chunk.
+  const pdfLib = await import('pdf-lib');
+  const document = await pdfLib.PDFDocument.load(bytes);
+
+  if (hasFormFields) restoreFieldParents(document, pdfLib);
+
+  if (needsRotation) {
+    document.getPages().forEach((page, index) => {
+      const extra = plan[index]?.rotation ?? 0;
+      if (!extra) return;
+      page.setRotation(
+        pdfLib.degrees(
+          normalizeRotation(page.getRotation().angle + extra),
+        ),
+      );
+    });
+  }
+
+  return document.save();
+}
+
+/**
+ * `extractPages()` clones widget dictionaries without their `Parent` field.
+ * Re-link each `Kids` entry to its field so pdf.js and pdf-lib can still build
+ * fully qualified names such as `applicant.name`.
+ */
+function restoreFieldParents(
+  document: PDFDocument,
+  pdfLib: typeof import('pdf-lib'),
+): void {
+  const { PDFArray, PDFDict, PDFName, PDFRef } = pdfLib;
+  const acroForm = document.catalog.lookupMaybe(
+    PDFName.of('AcroForm'),
+    PDFDict,
+  );
+  const fields = acroForm?.lookupMaybe(PDFName.of('Fields'), PDFArray);
+  if (!fields) return;
+
+  const attach = (array: PDFArray, parent: PDFRef | null) => {
+    for (let index = 0; index < array.size(); index += 1) {
+      const ref = array.get(index);
+      if (!(ref instanceof PDFRef)) continue;
+
+      const dict = document.context.lookupMaybe(ref, PDFDict);
+      if (!dict) continue;
+
+      if (parent) dict.set(PDFName.of('Parent'), parent);
+
+      const kids = dict.lookupMaybe(PDFName.of('Kids'), PDFArray);
+      if (kids) attach(kids, ref);
+    }
   };
 
-  copy(
-    () => source.getTitle(),
-    (value) => output.setTitle(value),
-  );
-  copy(
-    () => source.getAuthor(),
-    (value) => output.setAuthor(value),
-  );
-  copy(
-    () => source.getSubject(),
-    (value) => output.setSubject(value),
-  );
-  copy(
-    () => source.getCreator(),
-    (value) => output.setCreator(value),
-  );
-
-  const keywords = source.getKeywords();
-  if (keywords) {
-    const list = keywords
-      .split(',')
-      .map((keyword) => keyword.trim())
-      .filter(Boolean);
-    if (list.length > 0) output.setKeywords(list);
-  }
+  attach(fields, null);
 }

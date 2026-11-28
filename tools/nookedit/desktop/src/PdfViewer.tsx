@@ -15,11 +15,23 @@ import type {
   RenderTask,
 } from 'pdfjs-dist';
 
+import { PdfFormPanel } from './PdfFormPanel';
 import { api, type DocumentRecord } from './lib/api';
 import { describeError } from './lib/errors';
 import { pdfjs } from './lib/pdf';
 import {
-  buildPdfBytes,
+  applyFormChanges,
+  applyFormValue,
+  cloneFormValues,
+  formValuesEqual,
+  formValuesOf,
+  readFormFields,
+  resetFormValues,
+  type FormField,
+  type FormValue,
+} from './lib/pdf-forms';
+import {
+  buildEditedPdfBytes,
   isIdentityPlan,
   pageRotation,
   planReducer,
@@ -79,16 +91,40 @@ export function PdfViewer({
   const [version, setVersion] = useState(0);
   const [busy, setBusy] = useState(false);
   const [sourcePageCount, setSourcePageCount] = useState(0);
+  const [fields, setFields] = useState<FormField[]>([]);
+  const [formValues, setFormValues] = useState<Record<string, FormValue>>({});
+  const [savedFormValues, setSavedFormValues] = useState<
+    Record<string, FormValue>
+  >({});
+  const [showForm, setShowForm] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const sourceRef = useRef<Uint8Array | null>(null);
   const savingRef = useRef(false);
 
   const plan = planState.plan;
-  const dirty = !isIdentityPlan(plan, sourcePageCount);
+  const planDirty = !isIdentityPlan(plan, sourcePageCount);
+  const formDirty = !formValuesEqual(formValues, savedFormValues);
+  const dirty = planDirty || formDirty;
   const pageCount = plan.length;
   const entry = plan[pageNumber - 1];
+
+  // Fields keep the source page index they were read from. Show the page where
+  // that source currently sits in the plan, and hide fields whose page was
+  // removed.
+  const visibleFields = useMemo(() => {
+    const pageBySource = new Map<number, number>();
+    plan.forEach((page, index) => {
+      if (!pageBySource.has(page.source)) pageBySource.set(page.source, index);
+    });
+
+    return fields
+      .map((field) => ({
+        ...field,
+        page: pageBySource.get(field.page) ?? -1,
+      }))
+      .filter((field) => field.page >= 0);
+  }, [fields, plan]);
 
   useEffect(() => {
     onDirtyChange(dirty);
@@ -104,16 +140,19 @@ export function PdfViewer({
     setBaseSize(null);
     setPageNumber(1);
     setPageDraft('1');
+    setFields([]);
+    setFormValues({});
+    setSavedFormValues({});
+    setShowForm(false);
 
     void (async () => {
       const buffer = await api.readDocumentBytes(root, record.id);
       if (cancelled) return;
 
       const bytes = new Uint8Array(buffer);
-      sourceRef.current = bytes;
 
-      // pdf.js transfers the buffer it is given to its worker. Hand it a copy
-      // so the original stays available for pdf-lib when the user saves.
+      // pdf.js transfers the buffer it is given to its worker, so hand it a
+      // copy and keep the source bytes out of the worker's ownership.
       task = pdfjs.getDocument({ data: bytes.slice() });
       const document = await task.promise;
       if (cancelled) return;
@@ -121,6 +160,18 @@ export function PdfViewer({
       setSourcePageCount(document.numPages);
       setPdf(document);
       dispatch({ type: 'reset', pageCount: document.numPages });
+
+      try {
+        const read = await readFormFields(document);
+        if (cancelled) return;
+        const values = formValuesOf(read);
+        setFields(read);
+        setFormValues(values);
+        setSavedFormValues(cloneFormValues(values));
+      } catch (cause) {
+        // A malformed form should not stop the rest of the PDF from opening.
+        console.warn('Could not read PDF form fields', cause);
+      }
     })().catch((cause) => {
       if (cancelled) return;
       setLoading(false);
@@ -234,25 +285,27 @@ export function PdfViewer({
   }, [active, scale, mode, onError]);
 
   const buildBytes = useCallback(async () => {
-    const source = sourceRef.current;
-    if (!source) throw new Error('The PDF is still loading.');
-    return buildPdfBytes(source, plan, sourcePageCount);
-  }, [plan, sourcePageCount]);
+    if (!pdf) throw new Error('The PDF is still loading.');
+
+    // Persist only the fields the user actually changed. This also clears
+    // values that were edited and then changed back.
+    applyFormChanges(pdf, fields, formValues, savedFormValues);
+    return buildEditedPdfBytes(pdf, plan, sourcePageCount, fields.length > 0);
+  }, [pdf, fields, formValues, savedFormValues, plan, sourcePageCount]);
 
   const save = useCallback(async () => {
-    if (savingRef.current || isIdentityPlan(plan, sourcePageCount)) return false;
-
-    const source = sourceRef.current;
-    if (!source) return false;
+    if (savingRef.current || (!planDirty && !formDirty)) return false;
+    if (!pdf) return false;
 
     savingRef.current = true;
     setBusy(true);
 
     try {
-      const bytes = await buildPdfBytes(source, plan, sourcePageCount);
+      const bytes = await buildBytes();
       const updated = await api.saveDocumentBytes(root, record.id, bytes);
       onRecordUpdated(updated);
       setSourcePageCount(plan.length);
+      setSavedFormValues(cloneFormValues(formValues));
       dispatch({ type: 'reset', pageCount: plan.length });
       setVersion((value) => value + 1);
       return true;
@@ -263,16 +316,29 @@ export function PdfViewer({
       savingRef.current = false;
       setBusy(false);
     }
-  }, [plan, sourcePageCount, root, record.id, onRecordUpdated, onError]);
+  }, [
+    pdf,
+    planDirty,
+    formDirty,
+    buildBytes,
+    formValues,
+    plan.length,
+    root,
+    record.id,
+    onRecordUpdated,
+    onError,
+  ]);
 
   useImperativeHandle(
     ref,
     () => ({
-      isDirty: () => !isIdentityPlan(plan, sourcePageCount),
+      isDirty: () =>
+        !isIdentityPlan(plan, sourcePageCount) ||
+        !formValuesEqual(formValues, savedFormValues),
       save,
       buildBytes,
     }),
-    [plan, sourcePageCount, save, buildBytes],
+    [plan, sourcePageCount, formValues, savedFormValues, save, buildBytes],
   );
 
   function goTo(next: number) {
@@ -320,8 +386,18 @@ export function PdfViewer({
     goTo(index + 1);
   }
 
+  function changeFormValue(field: FormField, value: FormValue) {
+    if (!pdf) return;
+    setFormValues((values) => ({ ...values, [field.key]: value }));
+    applyFormValue(pdf, field, value);
+  }
+
   const undo = () => dispatch({ type: 'undo' });
-  const revert = () => dispatch({ type: 'reset', pageCount: sourcePageCount });
+  const revert = () => {
+    dispatch({ type: 'reset', pageCount: sourcePageCount });
+    if (pdf) resetFormValues(pdf, fields);
+    setFormValues(cloneFormValues(savedFormValues));
+  };
 
   return (
     <div className="pdf-viewer">
@@ -387,7 +463,7 @@ export function PdfViewer({
             className="ghost"
             onClick={revert}
             disabled={!dirty || busy}
-            title="Restore the original page order and rotations"
+            title="Discard unsaved page and form changes"
           >
             Revert
           </button>
@@ -400,6 +476,17 @@ export function PdfViewer({
           >
             {mode === 'grid' ? 'Single page' : 'Pages'}
           </button>
+          {visibleFields.length > 0 && (
+            <button
+              type="button"
+              className="ghost"
+              onClick={() => setShowForm((value) => !value)}
+              aria-pressed={showForm}
+              title="Show the fillable form fields"
+            >
+              {showForm ? 'Hide form' : `Form (${visibleFields.length})`}
+            </button>
+          )}
 
           {mode === 'single' && (
             <>
@@ -441,91 +528,107 @@ export function PdfViewer({
         </div>
       </div>
 
-      <div
-        className={mode === 'grid' ? 'pdf-grid' : 'pdf-scroll'}
-        ref={containerRef}
-      >
-        {mode === 'grid' ? (
-          plan.map((page, index) => (
-            <article className="pdf-page-card" key={page.key}>
-              <button
-                type="button"
-                className="pdf-page-open"
-                onClick={() => openPage(index)}
-                title={`Open page ${index + 1}`}
-              >
-                <PageThumbnail pdf={pdf} entry={page} />
-                <span className="pdf-page-number">{index + 1}</span>
-              </button>
-              <div className="pdf-page-actions">
+      <div className="pdf-body">
+        <div
+          className={mode === 'grid' ? 'pdf-grid' : 'pdf-scroll'}
+          ref={containerRef}
+        >
+          {mode === 'grid' ? (
+            plan.map((page, index) => (
+              <article className="pdf-page-card" key={page.key}>
                 <button
                   type="button"
-                  className="ghost"
-                  onClick={() => dispatch({ type: 'rotate', index, delta: -90 })}
-                  aria-label={`Rotate page ${index + 1} left`}
-                  title="Rotate left"
-                  disabled={busy}
+                  className="pdf-page-open"
+                  onClick={() => openPage(index)}
+                  title={`Open page ${index + 1}`}
                 >
-                  ↺
+                  <PageThumbnail pdf={pdf} entry={page} />
+                  <span className="pdf-page-number">{index + 1}</span>
                 </button>
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() => dispatch({ type: 'rotate', index, delta: 90 })}
-                  aria-label={`Rotate page ${index + 1} right`}
-                  title="Rotate right"
-                  disabled={busy}
-                >
-                  ↻
-                </button>
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() => dispatch({ type: 'move', index, delta: -1 })}
-                  aria-label={`Move page ${index + 1} left`}
-                  title="Move left"
-                  disabled={index === 0 || busy}
-                >
-                  ←
-                </button>
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() => dispatch({ type: 'move', index, delta: 1 })}
-                  aria-label={`Move page ${index + 1} right`}
-                  title="Move right"
-                  disabled={index === pageCount - 1 || busy}
-                >
-                  →
-                </button>
-                <button
-                  type="button"
-                  className="ghost"
-                  onClick={() => dispatch({ type: 'duplicate', index })}
-                  aria-label={`Duplicate page ${index + 1}`}
-                  title="Duplicate"
-                  disabled={busy}
-                >
-                  ⧉
-                </button>
-                <button
-                  type="button"
-                  className="ghost danger"
-                  onClick={() => dispatch({ type: 'remove', index })}
-                  aria-label={`Delete page ${index + 1}`}
-                  title="Delete"
-                  disabled={pageCount <= 1 || busy}
-                >
-                  ✕
-                </button>
-              </div>
-            </article>
-          ))
-        ) : (
-          <>
-            <canvas ref={canvasRef} className="pdf-canvas" />
-            {loading && <p className="pdf-loading">Loading PDF…</p>}
-          </>
+                <div className="pdf-page-actions">
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() =>
+                      dispatch({ type: 'rotate', index, delta: -90 })
+                    }
+                    aria-label={`Rotate page ${index + 1} left`}
+                    title="Rotate left"
+                    disabled={busy}
+                  >
+                    ↺
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() =>
+                      dispatch({ type: 'rotate', index, delta: 90 })
+                    }
+                    aria-label={`Rotate page ${index + 1} right`}
+                    title="Rotate right"
+                    disabled={busy}
+                  >
+                    ↻
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() => dispatch({ type: 'move', index, delta: -1 })}
+                    aria-label={`Move page ${index + 1} left`}
+                    title="Move left"
+                    disabled={index === 0 || busy}
+                  >
+                    ←
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() => dispatch({ type: 'move', index, delta: 1 })}
+                    aria-label={`Move page ${index + 1} right`}
+                    title="Move right"
+                    disabled={index === pageCount - 1 || busy}
+                  >
+                    →
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost"
+                    onClick={() => dispatch({ type: 'duplicate', index })}
+                    aria-label={`Duplicate page ${index + 1}`}
+                    title="Duplicate"
+                    disabled={busy}
+                  >
+                    ⧉
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost danger"
+                    onClick={() => dispatch({ type: 'remove', index })}
+                    aria-label={`Delete page ${index + 1}`}
+                    title="Delete"
+                    disabled={pageCount <= 1 || busy}
+                  >
+                    ✕
+                  </button>
+                </div>
+              </article>
+            ))
+          ) : (
+            <>
+              <canvas ref={canvasRef} className="pdf-canvas" />
+              {loading && <p className="pdf-loading">Loading PDF…</p>}
+            </>
+          )}
+        </div>
+
+        {showForm && visibleFields.length > 0 && (
+          <PdfFormPanel
+            fields={visibleFields}
+            values={formValues}
+            busy={busy}
+            onChange={changeFormValue}
+            onGoToPage={openPage}
+          />
         )}
       </div>
     </div>
