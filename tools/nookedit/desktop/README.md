@@ -2,8 +2,8 @@
 
 Native document app built with Tauri 2, React, and TypeScript. Text and Markdown
 get a CodeMirror editor (with a Markdown preview), PDFs get a pdf.js viewer with
-page operations, and every format can be exported. Forms and annotations come
-later.
+page operations and AcroForm filling, and every format can be exported.
+Annotation editing comes later.
 
 The on-disk format is specified in
 [`docs/library-format.md`](../../../docs/library-format.md). The Rust
@@ -28,22 +28,27 @@ fallback used by NookBin.
      rendered preview. `Ctrl+S` saves; the record's size and `updatedAt` follow.
    - PDFs open in a canvas viewer with page navigation, zoom, fit-width, and
      fit-page. The Pages view shows thumbnails and lets you rotate, reorder,
-     duplicate, and delete pages, with Undo and Revert. Save rewrites the PDF;
-     Export writes the edited copy without changing the library.
+     duplicate, and delete pages, with Undo and Revert. The Form panel fills
+     text, checkbox, radio, and dropdown widgets. Save rewrites the PDF; Export
+     writes the edited copy without changing the library.
    - Images show inline.
    - Other formats show metadata and an export button.
 5. **Export** — save a copy anywhere. Text and Markdown export the current
-   editor contents, even before saving; PDFs export pending page edits; images
-   copy their bytes.
+   editor contents, even before saving; PDFs export pending page and form
+   edits; images copy their bytes.
 6. **Reopen** — the app opens the saved library on launch and shows what is on
    disk, including documents added by another NookSuite tool.
 
 Unsaved edits are guarded when leaving the editor. Closing the window while
 dirty is not guarded yet.
 
-Page rewriting uses pdf-lib's `copyPages`, so acroforms and document outlines
-are not preserved; the common metadata fields are copied. Forms and annotations
-are the next Phase 5 slice.
+Saving uses pdf.js rather than pdf-lib: an unchanged page plan writes an
+incremental update, while a page edit rebuilds the page tree with
+`extractPages()`, which preserves acroforms and outlines. Pending form values
+are baked first, and pdf-lib restores field parent links and bakes extra page
+rotations afterwards. XFA forms, signature fields, and annotation editing
+(comments, highlights, drawings) are not supported yet. Duplicated pages show
+their widgets on the first copy only.
 
 ## Prerequisites
 
@@ -61,11 +66,11 @@ npm install                 # from the repo root
 npm run dev:web             # browser-only frontend (Vite)
 npm run tauri dev           # real Tauri window (needs Rust + MSVC)
 npm run tauri build         # release build, embeds dist into the exe
-npm run spike:fixture       # regenerate public/fixtures/100-pages.pdf
+npm run spike:fixture       # regenerate the 100-page and form fixtures
 npm run spike:headless      # benchmark + library + IPC + PDF checks, writes JSON
 ```
 
-`predev:web` and `prebuild` regenerate the PDF fixture automatically.
+`predev:web` and `prebuild` regenerate the PDF fixtures automatically.
 
 The `dev:web` name is deliberate: the root `npm run dev` runs every workspace's
 `dev` script in watch mode, and a long-running Vite server there would block it.
@@ -88,6 +93,9 @@ The script also sets `NOOKEDIT_HEADLESS_LIBRARY_ROOT` and
 - rotates, duplicates, moves, and deletes pages, undoes one change, saves the
   rewritten PDF through the binary IPC path, and reads it back to confirm the
   page count, rotations, and record size,
+- fills a real AcroForm (text, multiline text, checkbox, radio, dropdown),
+  saves it, then rotates a page and edits a field in one save to confirm the
+  values and rotation both survive,
 - writes all results to JSON.
 
 ```bash
@@ -117,8 +125,10 @@ npm run spike:headless -- --debug          # force the debug build
   handling.
 - `src/TextEditor.tsx` — CodeMirror 6; `src/MarkdownPreview.tsx` — rendered
   Markdown.
-- `src/PdfViewer.tsx` — pdf.js canvas viewer and the thumbnail page editor;
-  `src/lib/pdf-pages.ts` — page-plan reducer and the pdf-lib rewrite;
+- `src/PdfViewer.tsx` — pdf.js canvas viewer, thumbnail page editor, and form
+  state; `src/PdfFormPanel.tsx` — page-grouped form controls;
+  `src/lib/pdf-pages.ts` — page-plan reducer and the pdf.js save/extract path;
+  `src/lib/pdf-forms.ts` — field discovery and value diffing;
   `src/ImagePreview.tsx` — image previews.
 - `src/pdf-benchmark.ts` — the P0 pdf.js benchmark, kept for the headless run.
 

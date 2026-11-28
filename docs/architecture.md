@@ -170,22 +170,32 @@ The renderer picks a mode from the record's media type and extension:
 - PDFs are read as bytes and rendered by pdf.js to a canvas, with page
   navigation, zoom, fit-width, and fit-page. The Pages view shows a lazy
   thumbnail grid where pages can be rotated, reordered, duplicated, deleted,
-  and undone. Saving rewrites the PDF with pdf-lib (`copyPages` plus baked-in
-  rotations) and sends the bytes to `save_document_bytes`; exporting writes the
-  same bytes to the chosen destination without changing the library. pdf-lib is
-  loaded on demand, so it is not part of the viewer's initial chunk.
+  and undone. A form panel lists AcroForm text, checkbox, radio, and choice
+  widgets grouped by page; widget values go through pdf.js
+  `annotationStorage`, and only fields that differ from the saved baseline are
+  written. Saving uses pdf.js: an unchanged page plan goes through
+  `saveDocument()`, which writes an incremental update and keeps every catalog
+  entry intact. A changed plan first bakes pending form values, rebuilds the
+  page tree with `extractPages()`, then uses pdf-lib to restore the `Parent`
+  links between fields and widgets and to bake extra rotations. `extractPages()`
+  keeps acroforms and outlines that `copyPages` dropped, but it drops field
+  parents and cannot rotate. Export writes the same bytes to the chosen
+  destination without changing the library. pdf-lib is loaded on demand, so it
+  is not part of the viewer's initial chunk.
 - Images render from an object URL.
 - Everything else shows metadata and can still be exported.
 
 Export writes the current editor contents for text and Markdown (so unsaved
-edits are included), the edited PDF when page changes are pending, and copies
-bytes for images and unknown formats. Leaving the editor with unsaved changes
-asks first. Closing the window is not guarded yet.
+edits are included), the edited PDF when page or form changes are pending, and
+copies bytes for images and unknown formats. Leaving the editor with unsaved
+changes asks first. Closing the window is not guarded yet.
 
-Page rewriting uses pdf-lib's `copyPages`, which does not carry over acroforms
-or document outlines; the common metadata fields are copied explicitly. Page
-operations on a PDF with form fields can therefore drop those fields; forms and
-annotations are the next Phase 5 slice.
+PDF form filling covers AcroForm text, checkbox, radio, and choice widgets on
+the pages included in the plan. XFA forms, signature fields, and annotation
+editing (comments, highlights, drawings) are not supported yet. When a page is
+duplicated, its widgets are presented on the first copy only. Page edits
+rebuild the document through pdf.js, so catalog features that `extractPages()`
+does not copy can still be lost; flattening is not offered.
 
 The editor, PDF viewer, and Markdown renderer are lazy-loaded; the library
 screen boots without them.

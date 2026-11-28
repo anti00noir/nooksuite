@@ -39,8 +39,9 @@ reordering, duplicating, and deleting pages, and every format can be exported.
 The on-disk format is specified in
 [`docs/library-format.md`](docs/library-format.md). NookBin now reads the same
 library through the native messaging host in `tools/nookedit/host` and falls
-back to IndexedDB when the host is not installed. PDF forms and annotations are
-next. See [`docs/architecture.md`](docs/architecture.md) for how
+back to IndexedDB when the host is not installed. PDF form filling is available
+in NookEdit; annotations are next. See
+[`docs/architecture.md`](docs/architecture.md) for how
 the pieces fit together and
 [`docs/spikes/p0/README.md`](docs/spikes/p0/README.md) for the feasibility
 results.
