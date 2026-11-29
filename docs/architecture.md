@@ -173,29 +173,38 @@ The renderer picks a mode from the record's media type and extension:
   and undone. A form panel lists AcroForm text, checkbox, radio, and choice
   widgets grouped by page; widget values go through pdf.js
   `annotationStorage`, and only fields that differ from the saved baseline are
-  written. Saving uses pdf.js: an unchanged page plan goes through
-  `saveDocument()`, which writes an incremental update and keeps every catalog
-  entry intact. A changed plan first bakes pending form values, rebuilds the
-  page tree with `extractPages()`, then uses pdf-lib to restore the `Parent`
-  links between fields and widgets and to bake extra rotations. `extractPages()`
-  keeps acroforms and outlines that `copyPages` dropped, but it drops field
-  parents and cannot rotate. Export writes the same bytes to the chosen
-  destination without changing the library. pdf-lib is loaded on demand, so it
-  is not part of the viewer's initial chunk.
+  written. An annotation panel lists notes and text-markup annotations grouped
+  by page. The viewer renders the page to a bare canvas, so it draws notes and
+  highlights itself in an HTML/SVG overlay: a Note tool places a comment at a
+  PDF-space point, and a Highlight tool turns a drag into a `QuadPoints` quad.
+  Drafts are keyed by page-plan entry, so they follow their page through
+  reordering and duplication. Saving uses pdf.js: an unchanged page plan goes
+  through `saveDocument()`, which writes an incremental update and keeps every
+  catalog entry intact. A changed plan first bakes pending form values, rebuilds
+  the page tree with `extractPages()`, then uses pdf-lib to restore the `Parent`
+  links between fields and widgets, bake extra rotations, and write pending
+  notes and highlights. `extractPages()` keeps acroforms and outlines that
+  `copyPages` dropped, but it drops field parents and cannot rotate. Export
+  writes the same bytes to the chosen destination without changing the library.
+  pdf-lib is loaded on demand, so it is not part of the viewer's initial chunk.
 - Images render from an object URL.
 - Everything else shows metadata and can still be exported.
 
 Export writes the current editor contents for text and Markdown (so unsaved
-edits are included), the edited PDF when page or form changes are pending, and
-copies bytes for images and unknown formats. Leaving the editor with unsaved
-changes asks first. Closing the window is not guarded yet.
+edits are included), the edited PDF when page, form, or annotation changes are
+pending, and copies bytes for images and unknown formats. Leaving the editor
+with unsaved changes asks first. Closing the window is not guarded yet.
 
 PDF form filling covers AcroForm text, checkbox, radio, and choice widgets on
-the pages included in the plan. XFA forms, signature fields, and annotation
-editing (comments, highlights, drawings) are not supported yet. When a page is
-duplicated, its widgets are presented on the first copy only. Page edits
-rebuild the document through pdf.js, so catalog features that `extractPages()`
-does not copy can still be lost; flattening is not offered.
+the pages included in the plan. Annotations cover sticky notes and highlight
+markup; existing notes and highlight-family annotations (highlight, underline,
+squiggly, strikeout) are read back and shown, but saved annotations cannot be
+edited or deleted yet. Ink, free-text boxes, replies, and other annotation types
+are not created. XFA forms and signature fields are not supported. When a page
+is duplicated, its widgets and its already-saved annotations are presented on
+the first copy only, even though the rewritten PDF contains both copies. Page
+edits rebuild the document through pdf.js, so catalog features that
+`extractPages()` does not copy can still be lost; flattening is not offered.
 
 The editor, PDF viewer, and Markdown renderer are lazy-loaded; the library
 screen boots without them.

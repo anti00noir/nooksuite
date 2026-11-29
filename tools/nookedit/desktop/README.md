@@ -29,13 +29,15 @@ fallback used by NookBin.
    - PDFs open in a canvas viewer with page navigation, zoom, fit-width, and
      fit-page. The Pages view shows thumbnails and lets you rotate, reorder,
      duplicate, and delete pages, with Undo and Revert. The Form panel fills
-     text, checkbox, radio, and dropdown widgets. Save rewrites the PDF; Export
-     writes the edited copy without changing the library.
+     text, checkbox, radio, and dropdown widgets. The Annotations panel lists
+     notes and highlights; the Note tool places a comment and the Highlight tool
+     marks a dragged area. Save rewrites the PDF; Export writes the edited copy
+     without changing the library.
    - Images show inline.
    - Other formats show metadata and an export button.
 5. **Export** — save a copy anywhere. Text and Markdown export the current
-   editor contents, even before saving; PDFs export pending page and form
-   edits; images copy their bytes.
+   editor contents, even before saving; PDFs export pending page, form, and
+   annotation edits; images copy their bytes.
 6. **Reopen** — the app opens the saved library on launch and shows what is on
    disk, including documents added by another NookSuite tool.
 
@@ -45,10 +47,12 @@ dirty is not guarded yet.
 Saving uses pdf.js rather than pdf-lib: an unchanged page plan writes an
 incremental update, while a page edit rebuilds the page tree with
 `extractPages()`, which preserves acroforms and outlines. Pending form values
-are baked first, and pdf-lib restores field parent links and bakes extra page
-rotations afterwards. XFA forms, signature fields, and annotation editing
-(comments, highlights, drawings) are not supported yet. Duplicated pages show
-their widgets on the first copy only.
+are baked first, and pdf-lib restores field parent links, bakes extra page
+rotations, and writes pending notes and highlights afterwards. XFA forms and
+signature fields are not supported yet. Saved annotations can be read and
+reverted but not edited or deleted, and ink/underline/strikeout markup is not
+created. Duplicated pages show their widgets and saved annotations on the first
+copy only.
 
 ## Prerequisites
 
@@ -94,8 +98,10 @@ The script also sets `NOOKEDIT_HEADLESS_LIBRARY_ROOT` and
   rewritten PDF through the binary IPC path, and reads it back to confirm the
   page count, rotations, and record size,
 - fills a real AcroForm (text, multiline text, checkbox, radio, dropdown),
-  saves it, then rotates a page and edits a field in one save to confirm the
-  values and rotation both survive,
+  saves it, then rotates a page, edits a field, and adds a note in one save to
+  confirm the values, rotation, and annotation all survive,
+- adds a note and a highlight, saves them, then rotates and moves the annotated
+  page in one save to confirm the annotations and rotation follow the page,
 - writes all results to JSON.
 
 ```bash
