@@ -153,12 +153,14 @@ if (report.pdfForms) {
     formSaved,
     rotationAfterPageEdit,
     fieldsAfterPageEdit,
+    annotationWithForm,
     formSurvived,
   } = report.pdfForms;
   console.log(
     `pdf forms: fields=${fieldCount} values=${JSON.stringify(values)} ` +
       `saved=${formSaved} rotation=${rotationAfterPageEdit} ` +
-      `fieldsAfterPageEdit=${fieldsAfterPageEdit} survived=${formSurvived}`,
+      `fieldsAfterPageEdit=${fieldsAfterPageEdit} ` +
+      `annotationWithForm=${annotationWithForm} survived=${formSurvived}`,
   );
 
   if (!formSaved || !formSurvived || rotationAfterPageEdit !== 90) {
@@ -168,6 +170,35 @@ if (report.pdfForms) {
 }
 
 if (report.pdfFormsError) console.error(`pdf forms error: ${report.pdfFormsError}`);
+
+if (report.pdfAnnotations) {
+  const {
+    savedCount,
+    noteSaved,
+    highlightSaved,
+    rotationAfterMove,
+    editedCount,
+    noteFollowedPage,
+    originalFollowedPage,
+    highlightFollowedPage,
+    annotationsSurvived,
+  } = report.pdfAnnotations;
+  console.log(
+    `pdf annotations: saved=${savedCount} note=${noteSaved} highlight=${highlightSaved} ` +
+      `edited=${editedCount} rotation=${rotationAfterMove} ` +
+      `noteFollowed=${noteFollowedPage} originalFollowed=${originalFollowedPage} ` +
+      `highlightFollowed=${highlightFollowedPage} survived=${annotationsSurvived}`,
+  );
+
+  if (!annotationsSurvived) {
+    process.exitCode = 1;
+    console.error('pdf annotation check failed');
+  }
+}
+
+if (report.pdfAnnotationsError) {
+  console.error(`pdf annotations error: ${report.pdfAnnotationsError}`);
+}
 if (report.ipcError) console.error(`ipc error: ${report.ipcError}`);
 if (report.pdfViewerError) console.error(`pdf viewer error: ${report.pdfViewerError}`);
 if (report.pdfPageOpsError) console.error(`pdf page ops error: ${report.pdfPageOpsError}`);

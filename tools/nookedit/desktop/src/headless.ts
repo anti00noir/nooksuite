@@ -195,6 +195,9 @@ export async function runHeadless(config: HeadlessConfig) {
         formValuesOf,
         readFormFields,
       } = await import('./lib/pdf-forms');
+      const { createNoteDraft, readPageAnnotations } = await import(
+        './lib/pdf-annotations'
+      );
       const { buildEditedPdfBytes, identityPlan, planReducer } = await import(
         './lib/pdf-pages'
       );
@@ -273,11 +276,20 @@ export async function runHeadless(config: HeadlessConfig) {
       };
       state = planReducer(state, { type: 'rotate', index: 0, delta: 90 });
 
+      const combinedNote = createNoteDraft(
+        'form-note-1',
+        state.plan[0].key,
+        0,
+        [320, 600],
+      );
+      combinedNote.contents = 'Saved with the form.';
+
       const editedBytes = await buildEditedPdfBytes(
         saved.pdf,
         state.plan,
         saved.pdf.numPages,
         true,
+        [combinedNote],
       );
       await saved.task.destroy();
       await api.saveDocumentBytes(root, record.id, editedBytes);
@@ -290,6 +302,13 @@ export async function runHeadless(config: HeadlessConfig) {
 
       const editedFields = await readFormFields(edited.pdf);
       const editedValues = formValuesOf(editedFields);
+      const editedAnnotations = await readPageAnnotations(edited.pdf);
+      const annotationWithForm = editedAnnotations.some(
+        (annotation) =>
+          annotation.kind === 'note' &&
+          annotation.page === 0 &&
+          annotation.contents === 'Saved with the form.',
+      );
 
       report.pdfForms = {
         fieldCount: fields.length,
@@ -304,6 +323,7 @@ export async function runHeadless(config: HeadlessConfig) {
         formSaved,
         rotationAfterPageEdit: rotations[0] ?? null,
         fieldsAfterPageEdit: editedFields.length,
+        annotationWithForm,
         formSurvived:
           valueOf(editedFields, editedValues, 'applicant.name') ===
             'Ada Lovelace' &&
@@ -311,12 +331,152 @@ export async function runHeadless(config: HeadlessConfig) {
             rotatedNotes &&
           valueOf(editedFields, editedValues, 'applicant.agree') === true &&
           valueOf(editedFields, editedValues, 'applicant.colour') === 'blue' &&
-          valueOf(editedFields, editedValues, 'applicant.plan') === 'pro',
+          valueOf(editedFields, editedValues, 'applicant.plan') === 'pro' &&
+          annotationWithForm,
       };
 
       await edited.task.destroy();
     } catch (error) {
       report.pdfFormsError = describeError(error);
+    }
+  }
+
+  // Add a note and a highlight through the viewer helpers, then rotate and move
+  // the annotated page to prove both annotations and rotation follow the page.
+  if (config.pdfPath && config.libraryRoot) {
+    const root = config.libraryRoot;
+
+    try {
+      const outcome = await api.importDocuments(root, [config.pdfPath]);
+      const record = outcome.imported[0];
+      if (!record) {
+        throw new Error(outcome.errors[0] ?? 'The PDF fixture was not imported.');
+      }
+
+      const {
+        createHighlightDraft,
+        createNoteDraft,
+        readPageAnnotations,
+      } = await import('./lib/pdf-annotations');
+      const { buildEditedPdfBytes, identityPlan, planReducer } = await import(
+        './lib/pdf-pages'
+      );
+      const { pdfjs } = await import('./lib/pdf');
+
+      const openPdf = async () => {
+        const source = await api.readDocumentBytes(root, record.id);
+        const task = pdfjs.getDocument({
+          data: new Uint8Array(source).slice(),
+        });
+        return { task, pdf: await task.promise };
+      };
+
+      const first = await openPdf();
+      const firstPlan = identityPlan(first.pdf.numPages);
+      const note = createNoteDraft('note-1', firstPlan[0].key, 0, [120, 620]);
+      note.contents = 'Headless note';
+
+      const highlightPage = await first.pdf.getPage(2);
+      const highlight = createHighlightDraft(
+        'highlight-1',
+        firstPlan[1].key,
+        1,
+        highlightPage.getViewport({ scale: 1 }),
+        { x: 60, y: 60 },
+        { x: 240, y: 110 },
+      );
+
+      const firstBytes = await buildEditedPdfBytes(
+        first.pdf,
+        firstPlan,
+        first.pdf.numPages,
+        false,
+        [note, highlight],
+      );
+      await first.task.destroy();
+      await api.saveDocumentBytes(root, record.id, firstBytes);
+
+      const saved = await openPdf();
+      const savedAnnotations = await readPageAnnotations(saved.pdf);
+      const noteSaved = savedAnnotations.some(
+        (item) =>
+          item.kind === 'note' &&
+          item.page === 0 &&
+          item.contents === 'Headless note',
+      );
+      const highlightSaved = savedAnnotations.some(
+        (item) => item.kind === 'highlight' && item.page === 1,
+      );
+
+      // Rotate the annotated page and move it to the end. The old note, the
+      // new note, and the rotation must all land on the new page index.
+      let state = {
+        plan: identityPlan(saved.pdf.numPages),
+        history: [] as ReturnType<typeof identityPlan>[],
+      };
+      const follow = createNoteDraft(
+        'note-2',
+        state.plan[0].key,
+        0,
+        [200, 500],
+      );
+      follow.contents = 'Follows page';
+      state = planReducer(state, { type: 'rotate', index: 0, delta: 90 });
+      state = planReducer(state, {
+        type: 'move',
+        index: 0,
+        delta: state.plan.length - 1,
+      });
+
+      const editedBytes = await buildEditedPdfBytes(
+        saved.pdf,
+        state.plan,
+        saved.pdf.numPages,
+        false,
+        [follow],
+      );
+      await saved.task.destroy();
+      await api.saveDocumentBytes(root, record.id, editedBytes);
+
+      const edited = await openPdf();
+      const rotations: number[] = [];
+      for (let number = 1; number <= edited.pdf.numPages; number += 1) {
+        rotations.push((await edited.pdf.getPage(number)).rotate);
+      }
+
+      const editedAnnotations = await readPageAnnotations(edited.pdf);
+      const lastPage = edited.pdf.numPages - 1;
+      const followed = editedAnnotations.find(
+        (item) => item.contents === 'Follows page',
+      );
+      const originalNote = editedAnnotations.find(
+        (item) => item.contents === 'Headless note',
+      );
+      const movedHighlight = editedAnnotations.find(
+        (item) => item.kind === 'highlight',
+      );
+
+      report.pdfAnnotations = {
+        savedCount: savedAnnotations.length,
+        noteSaved,
+        highlightSaved,
+        rotationAfterMove: rotations[lastPage] ?? null,
+        editedCount: editedAnnotations.length,
+        noteFollowedPage: followed?.page === lastPage,
+        originalFollowedPage: originalNote?.page === lastPage,
+        highlightFollowedPage: movedHighlight?.page === 0,
+        annotationsSurvived:
+          noteSaved &&
+          highlightSaved &&
+          rotations[lastPage] === 90 &&
+          followed?.page === lastPage &&
+          originalNote?.page === lastPage &&
+          movedHighlight?.page === 0,
+      };
+
+      await edited.task.destroy();
+    } catch (error) {
+      report.pdfAnnotationsError = describeError(error);
     }
   }
 
