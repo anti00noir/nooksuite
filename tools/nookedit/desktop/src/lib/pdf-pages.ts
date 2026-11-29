@@ -8,6 +8,8 @@ import type {
   PDFDocument,
   PDFRef,
 } from 'pdf-lib';
+import type { AnnotationDraft } from './pdf-annotations';
+import { colorToRgb } from './pdf-annotations';
 import { pdfjs } from './pdf';
 
 /**
@@ -165,13 +167,16 @@ export async function buildEditedPdfBytes(
   plan: PagePlan,
   sourcePageCount: number,
   hasFormFields = false,
+  annotations: AnnotationDraft[] = [],
 ): Promise<Uint8Array> {
   if (plan.length === 0) {
     throw new Error('A PDF must keep at least one page.');
   }
 
   if (isIdentityPlan(plan, sourcePageCount)) {
-    return pdf.saveDocument();
+    const bytes = await pdf.saveDocument();
+    if (annotations.length === 0) return bytes;
+    return finalizeExtractedBytes(bytes, plan, false, annotations);
   }
 
   let source = pdf;
@@ -203,7 +208,7 @@ export async function buildEditedPdfBytes(
       throw new Error('Could not rebuild the PDF with the edited pages.');
     }
 
-    return finalizeExtractedBytes(bytes, plan, hasFormFields);
+    return finalizeExtractedBytes(bytes, plan, hasFormFields, annotations);
   } finally {
     await baked?.destroy();
   }
@@ -213,12 +218,14 @@ async function finalizeExtractedBytes(
   bytes: Uint8Array,
   plan: PagePlan,
   hasFormFields: boolean,
+  annotations: AnnotationDraft[],
 ): Promise<Uint8Array> {
   const needsRotation = plan.some((entry) => entry.rotation !== 0);
-  if (!needsRotation && !hasFormFields) return bytes;
+  const needsAnnotations = annotations.length > 0;
+  if (!needsRotation && !hasFormFields && !needsAnnotations) return bytes;
 
-  // pdf-lib is only needed for page edits that rotate pages or touch a form, so
-  // keep it out of the viewer's initial chunk.
+  // pdf-lib is only needed for page edits that rotate pages, touch a form, or
+  // add annotations, so keep it out of the viewer's initial chunk.
   const pdfLib = await import('pdf-lib');
   const document = await pdfLib.PDFDocument.load(bytes);
 
@@ -235,6 +242,8 @@ async function finalizeExtractedBytes(
       );
     });
   }
+
+  if (needsAnnotations) addAnnotationDrafts(document, plan, annotations, pdfLib);
 
   return document.save();
 }
@@ -272,4 +281,70 @@ function restoreFieldParents(
   };
 
   attach(fields, null);
+}
+
+function pdfDate(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return (
+    `D:${date.getUTCFullYear()}${pad(date.getUTCMonth() + 1)}` +
+    `${pad(date.getUTCDate())}${pad(date.getUTCHours())}` +
+    `${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`
+  );
+}
+
+/**
+ * Add notes and highlights to the rebuilt document.
+ *
+ * Drafts carry a plan entry key instead of a page number, so annotations stay
+ * with their page when pages are reordered or duplicated. Coordinates are in
+ * PDF user space and therefore unaffected by page rotation.
+ */
+function addAnnotationDrafts(
+  document: PDFDocument,
+  plan: PagePlan,
+  drafts: AnnotationDraft[],
+  pdfLib: typeof import('pdf-lib'),
+): void {
+  const { PDFHexString, PDFName, PDFNumber } = pdfLib;
+  const pageIndexByKey = new Map(
+    plan.map((entry, index) => [entry.key, index]),
+  );
+  const modified = PDFHexString.fromText(pdfDate(new Date()));
+
+  for (const draft of drafts) {
+    const pageIndex = pageIndexByKey.get(draft.entryKey);
+    const rect = draft.rects[0];
+    if (pageIndex === undefined || !rect) continue;
+
+    const page = document.getPage(pageIndex);
+    const [x, y, width, height] = rect;
+    const right = x + width;
+    const top = y + height;
+
+    const dict = document.context.obj({
+      Type: PDFName.of('Annot'),
+      Subtype: PDFName.of(draft.kind === 'note' ? 'Text' : 'Highlight'),
+      Rect: [x, y, right, top],
+      C: colorToRgb(draft.color),
+      F: 4,
+      P: page.ref,
+      T: PDFHexString.fromText('NookEdit'),
+      M: modified,
+    });
+
+    if (draft.contents) {
+      dict.set(PDFName.of('Contents'), PDFHexString.fromText(draft.contents));
+    }
+
+    if (draft.kind === 'note') {
+      dict.set(PDFName.of('Name'), PDFName.of('Comment'));
+    } else {
+      const quad = draft.quads[0] ?? [x, top, right, top, x, y, right, y];
+      dict.set(PDFName.of('QuadPoints'), document.context.obj(quad));
+      dict.set(PDFName.of('CA'), PDFNumber.of(0.45));
+      dict.set(PDFName.of('Border'), document.context.obj([0, 0, 0]));
+    }
+
+    page.node.addAnnot(document.context.register(dict));
+  }
 }

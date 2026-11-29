@@ -798,11 +798,243 @@ button.back {
   background: #0b0c0d;
 }
 
-.pdf-canvas {
-  display: block;
+.pdf-canvas-wrap {
+  position: relative;
   margin: 0 auto;
   background: #fff;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+}
+
+.pdf-canvas {
+  display: block;
+  background: #fff;
+}
+
+.pdf-annotation-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pdf-annotation-layer.is-drawing {
+  cursor: crosshair;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.pdf-annotation-svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.pdf-annotation-svg polygon,
+.pdf-annotation-svg rect {
+  fill-opacity: 0.32;
+  stroke: rgba(0, 0, 0, 0.25);
+  stroke-width: 1;
+}
+
+.pdf-annotation-svg .is-selected {
+  fill-opacity: 0.55;
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.pdf-annotation-svg .pdf-annotation-drag {
+  fill: rgba(255, 213, 74, 0.22);
+  fill-opacity: 1;
+  stroke: #ffd54a;
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
+}
+
+.pdf-annotation-note {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.45);
+  border-radius: 5px 5px 5px 2px;
+  background: #f2c14e;
+  color: #2c2200;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.pdf-annotation-note.is-draft {
+  border-style: dashed;
+}
+
+.pdf-annotation-note.is-selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.pdf-annotation-panel {
+  display: flex;
+  flex: 0 0 300px;
+  flex-direction: column;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.pdf-annotation-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.pdf-annotation-header h2 {
+  margin: 0;
+  font-size: 13px;
+}
+
+.pdf-annotation-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pdf-annotation-close {
+  padding: 2px 6px;
+}
+
+.pdf-annotation-hint {
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--accent);
+  font-size: 12px;
+}
+
+.pdf-annotation-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 2px 16px 16px;
+  overflow: auto;
+}
+
+.pdf-annotation-empty {
+  margin: 14px 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.pdf-annotation-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+
+.pdf-annotation-group:first-child {
+  border-top: none;
+}
+
+.pdf-annotation-page {
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.pdf-annotation-page:hover {
+  text-decoration: underline;
+}
+
+.pdf-annotation-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: #0d0f11;
+}
+
+.pdf-annotation-row[data-selected='true'] {
+  border-color: var(--accent);
+}
+
+.pdf-annotation-open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.pdf-annotation-kind {
+  color: var(--muted);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.pdf-annotation-text {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.pdf-annotation-author,
+.pdf-annotation-draft {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.pdf-annotation-draft {
+  color: var(--accent);
+}
+
+.pdf-annotation-remove {
+  align-self: flex-start;
+  padding: 2px 6px;
+}
+
+.pdf-annotation-note-input {
+  flex-basis: 100%;
+  width: 100%;
+  padding: 6px 7px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  outline: none;
+  background: #0a0b0c;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  resize: vertical;
+}
+
+.pdf-annotation-note-input:focus {
+  border-color: var(--accent);
 }
 
 .pdf-loading {

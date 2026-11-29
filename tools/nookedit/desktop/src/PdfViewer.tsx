@@ -7,18 +7,34 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { Ref } from 'react';
+import type {
+  PointerEvent as ReactPointerEvent,
+  Ref,
+} from 'react';
 import type {
   PDFDocumentProxy,
   PDFDocumentLoadingTask,
   PDFPageProxy,
+  PageViewport,
   RenderTask,
 } from 'pdfjs-dist';
 
+import { PdfAnnotationPanel } from './PdfAnnotationPanel';
 import { PdfFormPanel } from './PdfFormPanel';
 import { api, type DocumentRecord } from './lib/api';
 import { describeError } from './lib/errors';
 import { pdfjs } from './lib/pdf';
+import {
+  createHighlightDraft,
+  createNoteDraft,
+  quadToSvgPoints,
+  readPageAnnotations,
+  rectToViewport,
+  type AnnotationDraft,
+  type AnnotationTool,
+  type DisplayAnnotation,
+  type PageAnnotation,
+} from './lib/pdf-annotations';
 import {
   applyFormChanges,
   applyFormValue,
@@ -97,15 +113,23 @@ export function PdfViewer({
     Record<string, FormValue>
   >({});
   const [showForm, setShowForm] = useState(false);
+  const [annotations, setAnnotations] = useState<PageAnnotation[]>([]);
+  const [drafts, setDrafts] = useState<AnnotationDraft[]>([]);
+  const [tool, setTool] = useState<AnnotationTool>('select');
+  const [showAnnotations, setShowAnnotations] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const savingRef = useRef(false);
+  const taskRef = useRef<PDFDocumentLoadingTask | null>(null);
+  const annotationCounter = useRef(0);
 
   const plan = planState.plan;
   const planDirty = !isIdentityPlan(plan, sourcePageCount);
   const formDirty = !formValuesEqual(formValues, savedFormValues);
-  const dirty = planDirty || formDirty;
+  const annotationDirty = drafts.length > 0;
+  const dirty = planDirty || formDirty || annotationDirty;
   const pageCount = plan.length;
   const entry = plan[pageNumber - 1];
 
@@ -126,6 +150,46 @@ export function PdfViewer({
       .filter((field) => field.page >= 0);
   }, [fields, plan]);
 
+  // Existing annotations keep their source page, so map them into the current
+  // plan the same way as form fields. Drafts already point at a plan entry.
+  const displayAnnotations = useMemo(() => {
+    const pageBySource = new Map<number, number>();
+    plan.forEach((page, index) => {
+      if (!pageBySource.has(page.source)) pageBySource.set(page.source, index);
+    });
+    const pageByKey = new Map(
+      plan.map((page, index) => [page.key, index]),
+    );
+
+    const shown: DisplayAnnotation[] = [];
+    for (const annotation of annotations) {
+      const page = pageBySource.get(annotation.page);
+      if (page === undefined) continue;
+      shown.push({ ...annotation, page });
+    }
+    for (const draft of drafts) {
+      const page = pageByKey.get(draft.entryKey);
+      if (page === undefined) continue;
+      shown.push({
+        id: draft.id,
+        kind: draft.kind,
+        page,
+        rects: draft.rects,
+        quads: draft.quads,
+        contents: draft.contents,
+        title: 'You',
+        color: draft.color,
+        draft: true,
+      });
+    }
+    return shown;
+  }, [annotations, drafts, plan]);
+
+  const currentAnnotations = useMemo(
+    () => displayAnnotations.filter((item) => item.page === pageNumber - 1),
+    [displayAnnotations, pageNumber],
+  );
+
   useEffect(() => {
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
@@ -133,6 +197,10 @@ export function PdfViewer({
   useEffect(() => {
     let cancelled = false;
     let task: PDFDocumentLoadingTask | null = null;
+    // Keep the previous document alive until its replacement has loaded.
+    // Effects in this commit may still render from it, and destroying it here
+    // would make those renders throw inside pdf.js.
+    const previous = taskRef.current;
 
     setLoading(true);
     setPdf(null);
@@ -144,6 +212,10 @@ export function PdfViewer({
     setFormValues({});
     setSavedFormValues({});
     setShowForm(false);
+    setAnnotations([]);
+    setDrafts([]);
+    setTool('select');
+    setSelectedId(null);
 
     void (async () => {
       const buffer = await api.readDocumentBytes(root, record.id);
@@ -154,8 +226,25 @@ export function PdfViewer({
       // pdf.js transfers the buffer it is given to its worker, so hand it a
       // copy and keep the source bytes out of the worker's ownership.
       task = pdfjs.getDocument({ data: bytes.slice() });
-      const document = await task.promise;
-      if (cancelled) return;
+      taskRef.current = task;
+
+      let document: PDFDocumentProxy;
+      try {
+        document = await task.promise;
+      } catch (cause) {
+        if (taskRef.current === task) taskRef.current = null;
+        await task.destroy().catch(() => undefined);
+        throw cause;
+      }
+
+      if (cancelled) {
+        if (taskRef.current === task) taskRef.current = null;
+        await task.destroy().catch(() => undefined);
+        if (previous && previous !== task) void previous.destroy();
+        return;
+      }
+
+      if (previous && previous !== task) void previous.destroy();
 
       setSourcePageCount(document.numPages);
       setPdf(document);
@@ -172,17 +261,35 @@ export function PdfViewer({
         // A malformed form should not stop the rest of the PDF from opening.
         console.warn('Could not read PDF form fields', cause);
       }
+
+      try {
+        const read = await readPageAnnotations(document);
+        if (cancelled) return;
+        setAnnotations(read);
+      } catch (cause) {
+        // Annotation parsing is best-effort; the page still renders.
+        console.warn('Could not read PDF annotations', cause);
+      }
     })().catch((cause) => {
       if (cancelled) return;
+      void previous?.destroy();
       setLoading(false);
       onError(describeError(cause));
     });
 
     return () => {
       cancelled = true;
-      void task?.destroy();
     };
   }, [root, record.id, version, onError]);
+
+  useEffect(
+    () => () => {
+      const task = taskRef.current;
+      taskRef.current = null;
+      void task?.destroy();
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!pdf || !entry) return;
@@ -247,6 +354,11 @@ export function PdfViewer({
     return Math.min(MAX_SCALE, Math.max(MIN_SCALE, raw));
   }, [baseSize, size, fit, zoom]);
 
+  const viewport = useMemo(() => {
+    if (!active) return null;
+    return active.page.getViewport({ scale, rotation: active.rotation });
+  }, [active, scale]);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!active || !canvas || mode !== 'single') return;
@@ -265,11 +377,16 @@ export function PdfViewer({
     canvas.style.width = `${viewport.width}px`;
     canvas.style.height = `${viewport.height}px`;
 
-    task = active.page.render({
-      canvas,
-      viewport,
-      transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
-    });
+    try {
+      task = active.page.render({
+        canvas,
+        viewport,
+        transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
+      });
+    } catch (cause) {
+      if (!cancelled) onError(describeError(cause));
+      return;
+    }
 
     task.promise.catch((cause: unknown) => {
       if (cancelled) return;
@@ -290,11 +407,19 @@ export function PdfViewer({
     // Persist only the fields the user actually changed. This also clears
     // values that were edited and then changed back.
     applyFormChanges(pdf, fields, formValues, savedFormValues);
-    return buildEditedPdfBytes(pdf, plan, sourcePageCount, fields.length > 0);
-  }, [pdf, fields, formValues, savedFormValues, plan, sourcePageCount]);
+    return buildEditedPdfBytes(
+      pdf,
+      plan,
+      sourcePageCount,
+      fields.length > 0,
+      drafts,
+    );
+  }, [pdf, fields, formValues, savedFormValues, plan, sourcePageCount, drafts]);
 
   const save = useCallback(async () => {
-    if (savingRef.current || (!planDirty && !formDirty)) return false;
+    if (savingRef.current || (!planDirty && !formDirty && !annotationDirty)) {
+      return false;
+    }
     if (!pdf) return false;
 
     savingRef.current = true;
@@ -306,6 +431,9 @@ export function PdfViewer({
       onRecordUpdated(updated);
       setSourcePageCount(plan.length);
       setSavedFormValues(cloneFormValues(formValues));
+      setDrafts([]);
+      setSelectedId(null);
+      setTool('select');
       dispatch({ type: 'reset', pageCount: plan.length });
       setVersion((value) => value + 1);
       return true;
@@ -320,6 +448,7 @@ export function PdfViewer({
     pdf,
     planDirty,
     formDirty,
+    annotationDirty,
     buildBytes,
     formValues,
     plan.length,
@@ -334,11 +463,20 @@ export function PdfViewer({
     () => ({
       isDirty: () =>
         !isIdentityPlan(plan, sourcePageCount) ||
-        !formValuesEqual(formValues, savedFormValues),
+        !formValuesEqual(formValues, savedFormValues) ||
+        drafts.length > 0,
       save,
       buildBytes,
     }),
-    [plan, sourcePageCount, formValues, savedFormValues, save, buildBytes],
+    [
+      plan,
+      sourcePageCount,
+      formValues,
+      savedFormValues,
+      drafts,
+      save,
+      buildBytes,
+    ],
   );
 
   function goTo(next: number) {
@@ -392,11 +530,68 @@ export function PdfViewer({
     applyFormValue(pdf, field, value);
   }
 
+  function nextAnnotationId(): string {
+    annotationCounter.current += 1;
+    return `nook-${Date.now().toString(36)}-${annotationCounter.current}`;
+  }
+
+  function addNote(point: [number, number]) {
+    if (!entry) return;
+
+    const id = nextAnnotationId();
+    setDrafts((current) => [
+      ...current,
+      createNoteDraft(id, entry.key, entry.source, point),
+    ]);
+    setSelectedId(id);
+    setShowAnnotations(true);
+    setTool('select');
+  }
+
+  function addHighlight(
+    start: { x: number; y: number },
+    end: { x: number; y: number },
+  ) {
+    if (!entry || !viewport) return;
+
+    const id = nextAnnotationId();
+    setDrafts((current) => [
+      ...current,
+      createHighlightDraft(
+        id,
+        entry.key,
+        entry.source,
+        viewport,
+        start,
+        end,
+      ),
+    ]);
+    setSelectedId(id);
+    setShowAnnotations(true);
+    setTool('select');
+  }
+
+  function removeDraft(id: string) {
+    setDrafts((current) => current.filter((draft) => draft.id !== id));
+    setSelectedId((current) => (current === id ? null : current));
+  }
+
+  function changeDraft(id: string, contents: string) {
+    setDrafts((current) =>
+      current.map((draft) =>
+        draft.id === id ? { ...draft, contents } : draft,
+      ),
+    );
+  }
+
   const undo = () => dispatch({ type: 'undo' });
   const revert = () => {
     dispatch({ type: 'reset', pageCount: sourcePageCount });
     if (pdf) resetFormValues(pdf, fields);
     setFormValues(cloneFormValues(savedFormValues));
+    setDrafts([]);
+    setSelectedId(null);
+    setTool('select');
   };
 
   return (
@@ -463,7 +658,7 @@ export function PdfViewer({
             className="ghost"
             onClick={revert}
             disabled={!dirty || busy}
-            title="Discard unsaved page and form changes"
+            title="Discard unsaved page, form, and annotation changes"
           >
             Revert
           </button>
@@ -487,6 +682,23 @@ export function PdfViewer({
               {showForm ? 'Hide form' : `Form (${visibleFields.length})`}
             </button>
           )}
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => {
+              setShowAnnotations((value) => !value);
+              setTool('select');
+            }}
+            aria-pressed={showAnnotations}
+            title="Show notes and highlights"
+            disabled={!pdf}
+          >
+            {showAnnotations
+              ? 'Hide annotations'
+              : displayAnnotations.length > 0
+                ? `Annotate (${displayAnnotations.length})`
+                : 'Annotate'}
+          </button>
 
           {mode === 'single' && (
             <>
@@ -615,7 +827,27 @@ export function PdfViewer({
             ))
           ) : (
             <>
-              <canvas ref={canvasRef} className="pdf-canvas" />
+              <div
+                className="pdf-canvas-wrap"
+                style={
+                  viewport
+                    ? { width: viewport.width, height: viewport.height }
+                    : undefined
+                }
+              >
+                <canvas ref={canvasRef} className="pdf-canvas" />
+                {viewport && (
+                  <AnnotationLayer
+                    viewport={viewport}
+                    annotations={currentAnnotations}
+                    tool={tool}
+                    selectedId={selectedId}
+                    onAddNote={addNote}
+                    onAddHighlight={addHighlight}
+                    onSelect={setSelectedId}
+                  />
+                )}
+              </div>
               {loading && <p className="pdf-loading">Loading PDF…</p>}
             </>
           )}
@@ -630,7 +862,212 @@ export function PdfViewer({
             onGoToPage={openPage}
           />
         )}
+
+        {showAnnotations && (
+          <PdfAnnotationPanel
+            annotations={displayAnnotations}
+            tool={tool}
+            selectedId={selectedId}
+            onToolChange={setTool}
+            onGoToPage={openPage}
+            onSelect={(annotation) => setSelectedId(annotation.id)}
+            onRemoveDraft={removeDraft}
+            onChangeDraft={changeDraft}
+            onClose={() => {
+              setShowAnnotations(false);
+              setTool('select');
+            }}
+          />
+        )}
       </div>
+    </div>
+  );
+}
+
+type AnnotationLayerProps = {
+  viewport: PageViewport;
+  annotations: DisplayAnnotation[];
+  tool: AnnotationTool;
+  selectedId: string | null;
+  onAddNote: (point: [number, number]) => void;
+  onAddHighlight: (
+    start: { x: number; y: number },
+    end: { x: number; y: number },
+  ) => void;
+  onSelect: (id: string | null) => void;
+};
+
+function AnnotationLayer({
+  viewport,
+  annotations,
+  tool,
+  selectedId,
+  onAddNote,
+  onAddHighlight,
+  onSelect,
+}: AnnotationLayerProps) {
+  const [drag, setDrag] = useState<{
+    start: { x: number; y: number };
+    end: { x: number; y: number };
+  } | null>(null);
+
+  function pointOf(event: ReactPointerEvent<HTMLDivElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    return {
+      x: Math.min(viewport.width, Math.max(0, event.clientX - rect.left)),
+      y: Math.min(viewport.height, Math.max(0, event.clientY - rect.top)),
+    };
+  }
+
+  function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return;
+    const point = pointOf(event);
+
+    if (tool === 'note') {
+      event.preventDefault();
+      const [x, y] = viewport.convertToPdfPoint(point.x, point.y);
+      onAddNote([x, y]);
+      return;
+    }
+
+    if (tool === 'highlight') {
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setDrag({ start: point, end: point });
+      return;
+    }
+
+    onSelect(null);
+  }
+
+  function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!drag) return;
+    setDrag({ start: drag.start, end: pointOf(event) });
+  }
+
+  function handlePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!drag) return;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+
+    const end = pointOf(event);
+    const start = drag.start;
+    setDrag(null);
+
+    if (
+      Math.abs(end.x - start.x) >= 4 ||
+      Math.abs(end.y - start.y) >= 4
+    ) {
+      onAddHighlight(start, end);
+    }
+  }
+
+  const drawing = tool !== 'select';
+  const dragRect = drag
+    ? {
+        left: Math.min(drag.start.x, drag.end.x),
+        top: Math.min(drag.start.y, drag.end.y),
+        width: Math.abs(drag.end.x - drag.start.x),
+        height: Math.abs(drag.end.y - drag.start.y),
+      }
+    : null;
+
+  return (
+    <div
+      className={`pdf-annotation-layer${drawing ? ' is-drawing' : ''}`}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={() => setDrag(null)}
+    >
+      <svg
+        className="pdf-annotation-svg"
+        width={viewport.width}
+        height={viewport.height}
+        aria-hidden="true"
+      >
+        {annotations.map((annotation) => {
+          if (annotation.kind !== 'highlight') return null;
+          const selected = annotation.id === selectedId;
+
+          if (annotation.quads.length > 0) {
+            return annotation.quads.map((quad, index) => (
+              <polygon
+                key={`${annotation.id}-${index}`}
+                points={quadToSvgPoints(viewport, quad)}
+                fill={annotation.color}
+                className={selected ? 'is-selected' : undefined}
+              />
+            ));
+          }
+
+          return annotation.rects.map((rect, index) => {
+            const box = rectToViewport(viewport, rect);
+            return (
+              <rect
+                key={`${annotation.id}-${index}`}
+                x={box.left}
+                y={box.top}
+                width={box.width}
+                height={box.height}
+                rx={2}
+                fill={annotation.color}
+                className={selected ? 'is-selected' : undefined}
+              />
+            );
+          });
+        })}
+
+        {dragRect && (
+          <rect
+            className="pdf-annotation-drag"
+            x={dragRect.left}
+            y={dragRect.top}
+            width={dragRect.width}
+            height={dragRect.height}
+            rx={2}
+          />
+        )}
+      </svg>
+
+      {annotations.map((annotation) => {
+        if (annotation.kind !== 'note') return null;
+        const rect = annotation.rects[0];
+        if (!rect) return null;
+
+        const box = rectToViewport(viewport, rect);
+        const size = Math.min(30, Math.max(18, box.width));
+
+        return (
+          <button
+            key={annotation.id}
+            type="button"
+            className={[
+              'pdf-annotation-note',
+              annotation.id === selectedId ? 'is-selected' : '',
+              annotation.draft ? 'is-draft' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            style={{
+              left: Math.max(0, Math.min(box.left, viewport.width - size)),
+              top: Math.max(0, Math.min(box.top, viewport.height - size)),
+              width: size,
+              height: size,
+            }}
+            onClick={(event) => {
+              event.stopPropagation();
+              onSelect(annotation.id);
+            }}
+            onPointerDown={(event) => event.stopPropagation()}
+            title={annotation.contents || 'Note'}
+            aria-label={annotation.contents || 'Note'}
+          >
+            ✎
+          </button>
+        );
+      })}
     </div>
   );
 }
