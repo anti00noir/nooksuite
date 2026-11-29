@@ -2,8 +2,8 @@
 
 Native document app built with Tauri 2, React, and TypeScript. Text and Markdown
 get a CodeMirror editor (with a Markdown preview), PDFs get a pdf.js viewer with
-page operations and AcroForm filling, and every format can be exported.
-Annotation editing comes later.
+page operations, AcroForm filling, and note/highlight annotations, and every
+format can be exported.
 
 The on-disk format is specified in
 [`docs/library-format.md`](../../../docs/library-format.md). The Rust
