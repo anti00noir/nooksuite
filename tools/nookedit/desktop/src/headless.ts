@@ -36,24 +36,43 @@ export async function runHeadless(config: HeadlessConfig) {
 
   const library = report.library as LibraryReport | undefined;
 
-  // Exercise the same IPC wrappers the UI uses: text, raw bytes, and a save.
+  // Exercise the same IPC wrappers the UI uses: text with metadata, raw bytes,
+  // a save that keeps the encoding, and a forced reopen.
   if (library) {
     try {
-      const text = await api.readDocumentText(library.root, library.importedId);
+      const document = await api.readTextDocument(
+        library.root,
+        library.importedId,
+      );
       const bytes = await api.readDocumentBytes(library.root, library.importedId);
-      const saved = await api.saveDocument(
+      const saved = await api.saveTextDocument(
         library.root,
         library.importedId,
         'saved over ipc\n',
+        document.encoding,
+        document.lineEnding,
       );
-      const after = await api.readDocumentText(library.root, library.importedId);
+      const after = await api.readTextDocument(
+        library.root,
+        library.importedId,
+      );
+      const forced = await api.readTextDocumentAs(
+        library.root,
+        library.importedId,
+        'utf8',
+      );
 
       report.ipc = {
-        readMatches: text === library.reopenedText,
+        readMatches: document.text === library.reopenedText,
+        encoding: document.encoding,
+        lineEnding: document.lineEnding,
         isArrayBuffer: bytes instanceof ArrayBuffer,
         byteLength: bytes.byteLength,
         savedSize: saved.size,
-        saveMatches: after === 'saved over ipc\n',
+        saveMatches: after.text === 'saved over ipc\n',
+        savedEncoding: after.encoding,
+        savedLineEnding: after.lineEnding,
+        forcedEncoding: forced.encoding,
       };
     } catch (error) {
       report.ipcError = describeError(error);

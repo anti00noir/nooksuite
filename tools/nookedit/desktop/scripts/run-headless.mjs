@@ -99,21 +99,59 @@ if (report.pdf) {
 }
 
 if (!skipLibrary && report.library) {
-  const { libraryId, importedName, renamedName, recordCount, reopenedCount, persisted } =
-    report.library;
+  const {
+    libraryId,
+    importedName,
+    renamedName,
+    recordCount,
+    reopenedCount,
+    persisted,
+    textEncoding,
+    textLineEnding,
+    textMixedLineEndings,
+    textFinalNewline,
+    textRoundTrip,
+  } = report.library;
   console.log(
     `library check: ${libraryId} imported=${JSON.stringify(importedName)} ` +
       `renamed=${JSON.stringify(renamedName)} records=${recordCount} ` +
       `reopened=${reopenedCount} persisted=${persisted}`,
   );
+  console.log(
+    `text fidelity: encoding=${textEncoding} endings=${textLineEnding} ` +
+      `mixed=${textMixedLineEndings} finalNewline=${textFinalNewline} ` +
+      `roundTrip=${textRoundTrip}`,
+  );
+
+  if (!textRoundTrip) {
+    process.exitCode = 1;
+    console.error('text fidelity check failed');
+  }
 }
 
 if (report.ipc) {
-  const { readMatches, isArrayBuffer, byteLength, savedSize, saveMatches } = report.ipc;
+  const {
+    readMatches,
+    encoding,
+    lineEnding,
+    isArrayBuffer,
+    byteLength,
+    savedSize,
+    saveMatches,
+    savedEncoding,
+    savedLineEnding,
+  } = report.ipc;
   console.log(
-    `ipc check: readMatches=${readMatches} arrayBuffer=${isArrayBuffer} ` +
-      `bytes=${byteLength} savedSize=${savedSize} saveMatches=${saveMatches}`,
+    `ipc check: readMatches=${readMatches} encoding=${encoding} endings=${lineEnding} ` +
+      `arrayBuffer=${isArrayBuffer} bytes=${byteLength} savedSize=${savedSize} ` +
+      `saveMatches=${saveMatches} savedEncoding=${savedEncoding} ` +
+      `savedLineEnding=${savedLineEnding}`,
   );
+
+  if (!readMatches || !saveMatches) {
+    process.exitCode = 1;
+    console.error('text ipc check failed');
+  }
 }
 
 if (report.pdfViewer) {
