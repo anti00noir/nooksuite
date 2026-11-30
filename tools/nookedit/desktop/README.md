@@ -1,9 +1,9 @@
 # NookEdit Desktop
 
 Native document app built with Tauri 2, React, and TypeScript. Text and Markdown
-get a CodeMirror editor (with a Markdown preview), PDFs get a pdf.js viewer with
-page operations, AcroForm filling, and note/highlight annotations, and every
-format can be exported.
+get a CodeMirror editor (with a Markdown preview) that preserves their encoding,
+line endings, and BOM, PDFs get a pdf.js viewer with page operations, AcroForm
+filling, and note/highlight annotations, and every format can be exported.
 
 The on-disk format is specified in
 [`docs/library-format.md`](../../../docs/library-format.md). The Rust
@@ -26,6 +26,12 @@ fallback used by NookBin.
 4. **Open and edit** — click a document:
    - `.txt`, `.md`, and other text-like files open in CodeMirror. Markdown has a
      rendered preview. `Ctrl+S` saves; the record's size and `updatedAt` follow.
+     The editor detects UTF-8, UTF-8 with BOM, UTF-16 LE/BE, and Windows-1252,
+     keeps the file's LF/CRLF/CR endings and final newline, and writes them back
+     on save. The status bar shows the encoding and ending; its selects convert
+     on the next save, and **Reopen with this encoding** re-reads the bytes when
+     detection guessed wrong. A character the target encoding cannot represent
+     blocks the save with a message instead of silently replacing it.
    - PDFs open in a canvas viewer with page navigation, zoom, fit-width, and
      fit-page. The Pages view shows thumbnails and lets you rotate, reorder,
      duplicate, and delete pages, with Undo and Revert. The Form panel fills
@@ -36,8 +42,9 @@ fallback used by NookBin.
    - Images show inline.
    - Other formats show metadata and an export button.
 5. **Export** — save a copy anywhere. Text and Markdown export the current
-   editor contents, even before saving; PDFs export pending page, form, and
-   annotation edits; images copy their bytes.
+   editor contents with the same encoding and line endings as the document,
+   even before saving; PDFs export pending page, form, and annotation edits;
+   images copy their bytes.
 6. **Reopen** — the app opens the saved library on launch and shows what is on
    disk, including documents added by another NookSuite tool.
 
@@ -91,8 +98,10 @@ The script also sets `NOOKEDIT_HEADLESS_LIBRARY_ROOT` and
 - creates a library in a temp folder,
 - imports a file, renames it, edits it, exports it, reopens the library, and
   confirms the record and text survived,
-- reads text and raw bytes over IPC and saves through the same command the UI
-  uses,
+- reads text with encoding metadata and raw bytes over IPC, saves through the
+  same command the UI uses, and forces a reopen with a specific encoding,
+- imports a Windows-1252 CRLF file, edits it, saves, and confirms the bytes kept
+  both the encoding and the line endings,
 - imports the PDF fixture and renders page one from the bytes IPC returned,
 - rotates, duplicates, moves, and deletes pages, undoes one change, saves the
   rewritten PDF through the binary IPC path, and reads it back to confirm the
@@ -117,14 +126,19 @@ npm run spike:headless -- --debug          # force the debug build
   validation, name normalization, ids, timestamps, atomic writes, and
   import/rename/remove plus text and binary reads, text/binary saves, exports,
   and ranged reads. Shared with the native messaging host.
+- `../../../crates/nooksuite-library/src/text.rs` — encoding detection and
+  line-ending analysis, plus the encoder that puts the original bytes back.
+  UTF-8, UTF-8 with BOM, UTF-16 LE/BE, and Windows-1252; binary detection.
 - `../../../crates/nooksuite-library/src/settings.rs` — `settings.json` in the
   app config directory; the host reads the same file.
 - `src-tauri/src/lib.rs` — Tauri commands (`open_library`, `import_documents`,
   `rename_document`, `remove_document`, `read_document_text`,
-  `read_document_bytes`, `save_document`, `save_document_bytes`,
-  `export_document`, `export_bytes`, `default_library_path`, settings, and the
-  headless entry points).
+  `read_text_document`, `read_text_document_as`, `read_document_bytes`,
+  `save_document`, `save_text_document`, `save_document_bytes`,
+  `export_document`, `export_text_document`, `export_bytes`,
+  `default_library_path`, settings, and the headless entry points).
 - `src/lib/api.ts` — typed wrappers for those commands.
+- `src/lib/text.ts` — encoding and line-ending labels for the status bar.
 - `src/LibraryView.tsx` / `src/DocumentRow.tsx` / `src/SetupView.tsx` — the
   library UI.
 - `src/DocumentView.tsx` — the open-document shell, save/export, and dirty

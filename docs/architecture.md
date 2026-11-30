@@ -141,6 +141,13 @@ NookEdit implements that layout in `crates/nooksuite-library/src/library.rs`:
 - `read_text` / `read_bytes` read a record; `read_range` streams a slice for the
   host; `save_text` and `save_bytes` replace a file atomically and update its
   size and `updatedAt`; `export` writes a copy to a chosen destination.
+- `read_text_document` / `save_text_document` add the editor's fidelity layer:
+  they detect UTF-8, UTF-8 with BOM, UTF-16 LE/BE, and Windows-1252, normalize
+  line endings for the buffer, and re-encode with the original BOM and dominant
+  ending. `read_text_document_as` forces an encoding, and
+  `export_text_document` uses the same encoder. `src/text.rs` owns detection,
+  line-ending analysis, and binary rejection; `library.rs` only adds the record
+  lookup and name-aware errors.
 - `atomic_write` writes through `library.json.tmp` and renames over the index.
 - Ids, name normalization, media-type inference, and timestamp validation
   mirror `packages/core/src/library/`.
@@ -148,8 +155,10 @@ NookEdit implements that layout in `crates/nooksuite-library/src/library.rs`:
 The crate is shared by the desktop app and the native host, so there is one
 implementation of the format. Tauri commands (`open_library`, `import_documents`,
 `rename_document`, `remove_document`, `read_document_text`,
-`read_document_bytes`, `save_document`, `save_document_bytes`, `export_document`,
-`export_bytes`) wrap those operations. The remembered library path lives in
+`read_text_document`, `read_text_document_as`, `read_document_bytes`,
+`save_document`, `save_text_document`, `save_document_bytes`, `export_document`,
+`export_text_document`, `export_bytes`) wrap those operations. The remembered
+library path lives in
 `settings.json` in the app config directory, so the app reopens the last library
 on launch.
 
@@ -164,9 +173,15 @@ in percent-encoded headers. This keeps PDF saves out of JSON.
 The renderer picks a mode from the record's media type and extension:
 
 - Text-like files open in CodeMirror 6. Markdown also has a rendered preview
-  (`react-markdown` with GFM). Saving sends the buffer to `save_document`; the
-  Rust side writes the file atomically and updates the index. `Ctrl+S` and the
-  Save button share that path.
+  (`react-markdown` with GFM). Saving sends the buffer and its encoding and line
+  ending to `save_text_document`; the Rust side writes the file atomically and
+  updates the index. `Ctrl+S` and the Save button share that path. The footer
+  shows the detected encoding and ending, its selects convert on save, and
+  **Reopen with this encoding** re-reads the bytes through
+  `read_text_document_as` when detection guessed wrong. Mixed endings and a
+  missing final newline are reported; a lossy decode blocks the normal save but
+  offers **Save as UTF-8**. A target encoding that cannot represent a character
+  returns an error rather than writing replacement bytes.
 - PDFs are read as bytes and rendered by pdf.js to a canvas, with page
   navigation, zoom, fit-width, and fit-page. The Pages view shows a lazy
   thumbnail grid where pages can be rotated, reordered, duplicated, deleted,
@@ -191,9 +206,10 @@ The renderer picks a mode from the record's media type and extension:
 - Everything else shows metadata and can still be exported.
 
 Export writes the current editor contents for text and Markdown (so unsaved
-edits are included), the edited PDF when page, form, or annotation changes are
-pending, and copies bytes for images and unknown formats. Leaving the editor
-with unsaved changes asks first. Closing the window is not guarded yet.
+edits are included) with the document's encoding and line endings, the edited
+PDF when page, form, or annotation changes are pending, and copies bytes for
+images and unknown formats. Leaving the editor with unsaved changes asks first.
+Closing the window is not guarded yet.
 
 PDF form filling covers AcroForm text, checkbox, radio, and choice widgets on
 the pages included in the plan. Annotations cover sticky notes and highlight

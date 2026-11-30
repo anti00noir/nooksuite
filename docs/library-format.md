@@ -90,6 +90,34 @@ in logs and diffs. `parseLibraryFile` rejects a record whose `path` disagrees
 with its `id` and `name`, which catches hand-edited or partially written
 indexes.
 
+## Text documents
+
+Text and Markdown bytes are stored exactly as imported. The index does **not**
+record an encoding, line ending, or BOM: those are properties of the bytes, and
+other NookSuite tools can read and write the same file. NookEdit detects them
+when a document is opened:
+
+- A UTF-8 or UTF-16 byte-order mark wins.
+- Bytes with no NULs that are valid UTF-8 are UTF-8.
+- Even-length NUL patterns that decode cleanly are UTF-16 LE or BE.
+- Anything else that is not binary falls back to Windows-1252, which maps every
+  byte to a character and therefore never drops data.
+- NULs without a UTF-16 shape, or a high proportion of control bytes, are
+  treated as binary and refused by the text editor.
+
+The editor normalizes line endings to `\n` in memory. Saving converts back to
+the dominant ending (`LF`, `CRLF`, or `CR`), keeps the final-newline state from
+the buffer, and restores the BOM. Mixed endings are reported and normalize to
+the dominant style. If the target encoding cannot represent a character,
+`save_text_document` returns an error instead of writing replacement characters.
+An explicit encoding can be forced with `read_text_document_as` when detection
+guesses wrong.
+
+This is intentionally outside format v1: adding optional encoding fields would
+make two sources of truth, and the bytes already carry the answer. If a future
+feature needs to remember an override, add optional record fields without
+changing `schemaVersion`.
+
 ## Ids
 
 Ids are opaque, filesystem-safe, and generated locally:
