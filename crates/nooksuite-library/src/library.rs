@@ -9,6 +9,7 @@
 //! under `<root>/documents/<id>/`. The index is written with a temp-then-rename
 //! so a reader never sees a partial file.
 
+use crate::text::{self, LineEnding, TextDocument, TextEncoding};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -487,10 +488,32 @@ impl Library {
     }
 
     /// A record's file as UTF-8 text.
+    ///
+    /// This is the strict, line-ending-preserving reader the native host and
+    /// older callers use. The editor uses `read_text_document`, which detects
+    /// legacy encodings and reports how to write the file back.
     pub fn read_text(&self, id: &str) -> Result<String, String> {
         let record = self.record(id)?;
         let bytes = self.read_bytes(id)?;
         String::from_utf8(bytes).map_err(|_| format!("{} is not UTF-8 text.", record.name))
+    }
+
+    /// A record's file as editor text, with its encoding, line endings, and BOM.
+    pub fn read_text_document(&self, id: &str) -> Result<TextDocument, String> {
+        let record = self.record(id)?;
+        let bytes = self.read_bytes(id)?;
+        text::decode(&bytes).map_err(|error| decode_error(&record, error))
+    }
+
+    /// Re-read a document as a specific encoding. Used by "Reopen with encoding"
+    /// when detection guessed wrong.
+    pub fn read_text_document_as(
+        &self,
+        id: &str,
+        encoding: TextEncoding,
+    ) -> Result<TextDocument, String> {
+        let bytes = self.read_bytes(id)?;
+        Ok(text::decode_as(&bytes, encoding))
     }
 
     /// Replace a document's bytes and update its size and timestamp.
@@ -537,6 +560,18 @@ impl Library {
         self.save_bytes(id, text.as_bytes())
     }
 
+    /// Write editor text back in its original encoding, line endings, and BOM.
+    pub fn save_text_document(
+        &mut self,
+        id: &str,
+        text: &str,
+        encoding: TextEncoding,
+        line_ending: LineEnding,
+    ) -> Result<Record, String> {
+        let bytes = text::encode(text, encoding, line_ending)?;
+        self.save_bytes(id, &bytes)
+    }
+
     /// Write a record to `destination`. Text documents pass the current editor
     /// contents so an export never depends on a prior save; everything else is
     /// copied from disk.
@@ -547,6 +582,22 @@ impl Library {
             None => fs::read(self.root.join(&record.path))
                 .map_err(|error| format!("Could not read {}: {error}", record.name))?,
         };
+
+        atomic_write(destination, &bytes)
+            .map_err(|error| format!("Could not write {}: {error}", destination.display()))
+    }
+
+    /// Export editor text using the document's encoding and line endings.
+    pub fn export_text_document(
+        &self,
+        id: &str,
+        destination: &Path,
+        text: &str,
+        encoding: TextEncoding,
+        line_ending: LineEnding,
+    ) -> Result<(), String> {
+        self.record(id)?;
+        let bytes = text::encode(text, encoding, line_ending)?;
 
         atomic_write(destination, &bytes)
             .map_err(|error| format!("Could not write {}: {error}", destination.display()))
@@ -564,6 +615,14 @@ impl Library {
     fn save(&self) -> Result<(), String> {
         let text = serialize_library(&self.file)?;
         atomic_write(&library_path(&self.root), text.as_bytes())
+    }
+}
+
+fn decode_error(record: &Record, error: text::DecodeError) -> String {
+    match error {
+        text::DecodeError::Binary => {
+            format!("{} looks like a binary file, not text.", record.name)
+        }
     }
 }
 
@@ -1236,20 +1295,111 @@ mod tests {
     }
 
     #[test]
+    fn reads_and_saves_text_with_its_original_encoding() {
+        let root = temp_root("text-fidelity");
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+
+        let source = root.join("legacy.txt");
+        fs::write(&source, b"caf\xe9\r\nsecond\r\n").unwrap();
+
+        let mut library = Library::open_or_create(&root).unwrap();
+        let record = library.import_path(&source).unwrap();
+
+        let document = library.read_text_document(&record.id).unwrap();
+        assert_eq!(document.text, "café\nsecond\n");
+        assert_eq!(document.encoding, TextEncoding::Windows1252);
+        assert_eq!(document.line_ending, LineEnding::Crlf);
+        assert!(document.final_newline);
+        assert!(!document.mixed_line_endings);
+        assert!(!document.lossy);
+
+        let saved = library
+            .save_text_document(
+                &record.id,
+                "café\nsecond\nthird\n",
+                TextEncoding::Windows1252,
+                LineEnding::Crlf,
+            )
+            .unwrap();
+        assert_eq!(
+            fs::read(root.join(&saved.path)).unwrap(),
+            b"caf\xe9\r\nsecond\r\nthird\r\n"
+        );
+
+        // A UTF-8 BOM survives a save.
+        let bom_source = root.join("bom.txt");
+        fs::write(&bom_source, b"\xEF\xBB\xBFhello\r\n").unwrap();
+        let bom_record = library.import_path(&bom_source).unwrap();
+        let bom_document = library.read_text_document(&bom_record.id).unwrap();
+        assert_eq!(bom_document.encoding, TextEncoding::Utf8Bom);
+        assert_eq!(bom_document.text, "hello\n");
+
+        library
+            .save_text_document(
+                &bom_record.id,
+                "hello\nworld\n",
+                TextEncoding::Utf8Bom,
+                LineEnding::Crlf,
+            )
+            .unwrap();
+        assert_eq!(
+            fs::read(root.join(&bom_record.path)).unwrap(),
+            b"\xEF\xBB\xBFhello\r\nworld\r\n"
+        );
+
+        // Forcing UTF-8 on a Windows-1252 file reports the lossy decode.
+        let forced = library
+            .read_text_document_as(&record.id, TextEncoding::Utf8)
+            .unwrap();
+        assert!(forced.lossy);
+
+        // Exports use the same encoder as saves.
+        let export = root.join("legacy-export.txt");
+        library
+            .export_text_document(
+                &record.id,
+                &export,
+                "café\n",
+                TextEncoding::Windows1252,
+                LineEnding::Crlf,
+            )
+            .unwrap();
+        assert_eq!(fs::read(&export).unwrap(), b"caf\xe9\r\n");
+
+        // A character the target encoding cannot represent is refused.
+        let error = library
+            .save_text_document(
+                &record.id,
+                "price ✓ 10\n",
+                TextEncoding::Windows1252,
+                LineEnding::Crlf,
+            )
+            .err()
+            .unwrap();
+        assert!(error.contains("Windows-1252 cannot represent"), "{error}");
+
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
     fn read_text_rejects_binary_files() {
         let root = temp_root("binary");
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
 
         let source = root.join("data.bin");
-        fs::write(&source, [0xff, 0xfe, 0x00]).unwrap();
+        fs::write(&source, [0xFF, 0x00, 0x01]).unwrap();
 
         let mut library = Library::open_or_create(&root).unwrap();
         let record = library.import_path(&source).unwrap();
 
         let error = library.read_text(&record.id).err().unwrap();
         assert!(error.contains("not UTF-8 text"), "{error}");
-        assert_eq!(library.read_bytes(&record.id).unwrap(), [0xff, 0xfe, 0x00]);
+
+        let error = library.read_text_document(&record.id).err().unwrap();
+        assert!(error.contains("looks like a binary file"), "{error}");
+        assert_eq!(library.read_bytes(&record.id).unwrap(), [0xFF, 0x00, 0x01]);
 
         fs::remove_dir_all(&root).unwrap();
     }
