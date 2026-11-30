@@ -22,6 +22,25 @@ export type ImportOutcome = {
   errors: string[];
 };
 
+export type TextEncoding =
+  | 'utf8'
+  | 'utf8Bom'
+  | 'utf16Le'
+  | 'utf16Be'
+  | 'windows1252';
+
+export type LineEnding = 'lf' | 'crlf' | 'cr';
+
+export type TextDocument = {
+  text: string;
+  encoding: TextEncoding;
+  lineEnding: LineEnding;
+  bom: boolean;
+  mixedLineEndings: boolean;
+  finalNewline: boolean;
+  lossy: boolean;
+};
+
 export type Settings = {
   libraryPath?: string | null;
 };
@@ -46,10 +65,28 @@ export const api = {
     invoke<LibrarySnapshot>('remove_document', { root, id }),
   readDocumentText: (root: string, id: string) =>
     invoke<string>('read_document_text', { root, id }),
+  readTextDocument: (root: string, id: string) =>
+    invoke<TextDocument>('read_text_document', { root, id }),
+  readTextDocumentAs: (root: string, id: string, encoding: TextEncoding) =>
+    invoke<TextDocument>('read_text_document_as', { root, id, encoding }),
   readDocumentBytes: (root: string, id: string) =>
     invoke<ArrayBuffer>('read_document_bytes', { root, id }),
   saveDocument: (root: string, id: string, text: string) =>
     invoke<DocumentRecord>('save_document', { root, id, text }),
+  saveTextDocument: (
+    root: string,
+    id: string,
+    text: string,
+    encoding: TextEncoding,
+    lineEnding: LineEnding,
+  ) =>
+    invoke<DocumentRecord>('save_text_document', {
+      root,
+      id,
+      text,
+      encoding,
+      lineEnding,
+    }),
   saveDocumentBytes: (root: string, id: string, bytes: Uint8Array) =>
     invoke<DocumentRecord>('save_document_bytes', bytes, {
       headers: {
@@ -63,6 +100,22 @@ export const api = {
     destination: string,
     text: string | null,
   ) => invoke<void>('export_document', { root, id, destination, text }),
+  exportTextDocument: (
+    root: string,
+    id: string,
+    destination: string,
+    text: string,
+    encoding: TextEncoding,
+    lineEnding: LineEnding,
+  ) =>
+    invoke<void>('export_text_document', {
+      root,
+      id,
+      destination,
+      text,
+      encoding,
+      lineEnding,
+    }),
   exportDocumentBytes: (destination: string, bytes: Uint8Array) =>
     invoke<void>('export_bytes', bytes, {
       headers: {

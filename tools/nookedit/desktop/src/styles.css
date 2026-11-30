@@ -478,6 +478,59 @@ button.back {
   color: #ffcf8a;
 }
 
+.doc-footer {
+  align-items: center;
+}
+
+.footer-meta {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text);
+}
+
+.footer-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.footer-field select {
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #15181b;
+  color: var(--text);
+  font: inherit;
+}
+
+.footer-action {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.footer-action:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.footer-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.footer-note {
+  color: var(--muted);
+}
+
+.footer-warning {
+  color: #ffcf8a;
+}
+
 .unsupported {
   max-width: 460px;
   margin: 72px auto;

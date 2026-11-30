@@ -1,5 +1,6 @@
 use nooksuite_library::library::{ImportOutcome, Library, LibrarySnapshot, Record};
 use nooksuite_library::settings::{self, Settings};
+use nooksuite_library::text::{LineEnding, TextDocument, TextEncoding};
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -36,6 +37,11 @@ struct HeadlessLibraryReport {
     reopened_text: String,
     exported_bytes: u64,
     exported_text: String,
+    text_encoding: String,
+    text_line_ending: String,
+    text_mixed_line_endings: bool,
+    text_final_newline: bool,
+    text_round_trip: bool,
 }
 
 #[tauri::command]
@@ -104,6 +110,21 @@ fn read_document_text(root: String, id: String) -> Result<String, String> {
     Library::open_or_create(Path::new(&root))?.read_text(&id)
 }
 
+#[tauri::command]
+fn read_text_document(root: String, id: String) -> Result<TextDocument, String> {
+    Library::open_or_create(Path::new(&root))?.read_text_document(&id)
+}
+
+/// Re-read a document as a specific encoding for "Reopen with encoding".
+#[tauri::command]
+fn read_text_document_as(
+    root: String,
+    id: String,
+    encoding: TextEncoding,
+) -> Result<TextDocument, String> {
+    Library::open_or_create(Path::new(&root))?.read_text_document_as(&id, encoding)
+}
+
 /// Raw bytes, so pdf.js can parse a PDF without a JSON round trip.
 #[tauri::command]
 fn read_document_bytes(root: String, id: String) -> Result<tauri::ipc::Response, String> {
@@ -115,6 +136,18 @@ fn read_document_bytes(root: String, id: String) -> Result<tauri::ipc::Response,
 fn save_document(root: String, id: String, text: String) -> Result<Record, String> {
     let mut library = Library::open_or_create(Path::new(&root))?;
     library.save_text(&id, &text)
+}
+
+#[tauri::command]
+fn save_text_document(
+    root: String,
+    id: String,
+    text: String,
+    encoding: TextEncoding,
+    line_ending: LineEnding,
+) -> Result<Record, String> {
+    let mut library = Library::open_or_create(Path::new(&root))?;
+    library.save_text_document(&id, &text, encoding, line_ending)
 }
 
 const ROOT_HEADER: &str = "x-nooksuite-root";
@@ -179,6 +212,25 @@ fn export_document(
     Library::open_or_create(Path::new(&root))?.export(&id, Path::new(&destination), text.as_deref())
 }
 
+/// Export editor text using the document's encoding and line endings.
+#[tauri::command]
+fn export_text_document(
+    root: String,
+    id: String,
+    destination: String,
+    text: String,
+    encoding: TextEncoding,
+    line_ending: LineEnding,
+) -> Result<(), String> {
+    Library::open_or_create(Path::new(&root))?.export_text_document(
+        &id,
+        Path::new(&destination),
+        &text,
+        encoding,
+        line_ending,
+    )
+}
+
 /// Set NOOKEDIT_HEADLESS_REPORT to run the checks on launch, write the results
 /// to that path, and exit. Used by scripts/run-headless.mjs so the library and
 /// PDF benchmark can run in WebView2 without a human clicking.
@@ -211,6 +263,24 @@ fn headless_library_check(root: String) -> Result<HeadlessLibraryReport, String>
     let edited = "edited by headless\n";
     let saved = library.save_text(&imported.id, edited)?;
 
+    // Import a Windows-1252 file with CRLF endings, read it as editor text,
+    // save an edit, and confirm the bytes kept both the encoding and endings.
+    let legacy = root_path.join("legacy sample.txt");
+    fs::write(&legacy, b"caf\xe9\r\nsecond\r\n").map_err(|error| error.to_string())?;
+    let legacy_record = library.import_path(&legacy)?;
+    let legacy_document = library.read_text_document(&legacy_record.id)?;
+    library.save_text_document(
+        &legacy_record.id,
+        "café\nsecond\nthird\n",
+        TextEncoding::Windows1252,
+        LineEnding::Crlf,
+    )?;
+    let legacy_bytes = library.read_bytes(&legacy_record.id)?;
+    let text_round_trip = legacy_document.text == "café\nsecond\n"
+        && legacy_document.encoding == TextEncoding::Windows1252
+        && legacy_document.line_ending == LineEnding::Crlf
+        && legacy_bytes == b"caf\xe9\r\nsecond\r\nthird\r\n";
+
     let export_path = root_path.join("exported.txt");
     library.export(&imported.id, &export_path, Some(edited))?;
     let exported_text = fs::read_to_string(&export_path).map_err(|error| error.to_string())?;
@@ -231,6 +301,7 @@ fn headless_library_check(root: String) -> Result<HeadlessLibraryReport, String>
     let reopened_text = reopened.read_text(&imported.id)?;
 
     let _ = fs::remove_file(&sample);
+    let _ = fs::remove_file(&legacy);
 
     Ok(HeadlessLibraryReport {
         root,
@@ -245,6 +316,11 @@ fn headless_library_check(root: String) -> Result<HeadlessLibraryReport, String>
         reopened_text,
         exported_bytes,
         exported_text,
+        text_encoding: legacy_document.encoding.label().to_string(),
+        text_line_ending: legacy_document.line_ending.label().to_string(),
+        text_mixed_line_endings: legacy_document.mixed_line_endings,
+        text_final_newline: legacy_document.final_newline,
+        text_round_trip,
     })
 }
 
@@ -271,10 +347,14 @@ pub fn run() {
             rename_document,
             remove_document,
             read_document_text,
+            read_text_document,
+            read_text_document_as,
             read_document_bytes,
             save_document,
+            save_text_document,
             save_document_bytes,
             export_document,
+            export_text_document,
             export_bytes,
             headless_config,
             headless_library_check,
@@ -319,13 +399,18 @@ mod tests {
 
         assert_eq!(report.imported_name, "headless sample.txt");
         assert_eq!(report.renamed_name, "renamed.txt");
-        assert_eq!(report.record_count, 1);
-        assert_eq!(report.reopened_count, 1);
+        assert_eq!(report.record_count, 2);
+        assert_eq!(report.reopened_count, 2);
         assert!(report.persisted);
         assert_eq!(report.saved_size, "edited by headless\n".len() as u64);
         assert_eq!(report.reopened_text, "edited by headless\n");
         assert_eq!(report.exported_text, "edited by headless\n");
         assert_eq!(report.exported_bytes, "edited by headless\n".len() as u64);
+        assert_eq!(report.text_encoding, "Windows-1252");
+        assert_eq!(report.text_line_ending, "CRLF");
+        assert!(!report.text_mixed_line_endings);
+        assert!(report.text_final_newline);
+        assert!(report.text_round_trip);
         assert!(library::is_library_id(&report.library_id));
 
         fs::remove_dir_all(&root).unwrap();

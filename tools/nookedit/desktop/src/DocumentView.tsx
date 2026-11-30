@@ -6,7 +6,13 @@ import { ImagePreview } from './ImagePreview';
 import { MarkdownPreview } from './MarkdownPreview';
 import { PdfViewer, type PdfViewerHandle } from './PdfViewer';
 import { TextEditor } from './TextEditor';
-import { api, type DocumentRecord } from './lib/api';
+import {
+  api,
+  type DocumentRecord,
+  type LineEnding,
+  type TextDocument,
+  type TextEncoding,
+} from './lib/api';
 import {
   documentKind,
   exportFilters,
@@ -16,6 +22,12 @@ import {
 } from './lib/documents';
 import { describeError } from './lib/errors';
 import { formatDate, formatSize } from './lib/format';
+import {
+  ENCODING_LABELS,
+  ENCODING_OPTIONS,
+  LINE_ENDING_LABELS,
+  LINE_ENDING_OPTIONS,
+} from './lib/text';
 
 type Props = {
   root: string;
@@ -40,13 +52,38 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const [preview, setPreview] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [confirmReopen, setConfirmReopen] = useState(false);
+  const [encoding, setEncoding] = useState<TextEncoding>('utf8');
+  const [detectedEncoding, setDetectedEncoding] =
+    useState<TextEncoding>('utf8');
+  const [lineEnding, setLineEnding] = useState<LineEnding>('lf');
+  const [savedLineEnding, setSavedLineEnding] = useState<LineEnding>('lf');
+  const [mixedLineEndings, setMixedLineEndings] = useState(false);
+  const [lossy, setLossy] = useState(false);
+  const [editorKey, setEditorKey] = useState(0);
   const saving = useRef(false);
 
+  const metadataChanged =
+    encoding !== detectedEncoding || lineEnding !== savedLineEnding;
+
   const dirty = editable
-    ? !loading && content !== baseline
+    ? !loading && (content !== baseline || metadataChanged)
     : kind === 'pdf'
       ? pdfDirty
       : false;
+
+  const applyDocument = useCallback((next: TextDocument) => {
+    setContent(next.text);
+    setBaseline(next.text);
+    setEncoding(next.encoding);
+    setDetectedEncoding(next.encoding);
+    setLineEnding(next.lineEnding);
+    setSavedLineEnding(next.lineEnding);
+    setMixedLineEndings(next.mixedLineEndings);
+    setLossy(next.lossy);
+    // The editor reads `value` once on mount, so a reopen has to remount it.
+    setEditorKey((key) => key + 1);
+  }, []);
 
   useEffect(() => {
     if (!editable) {
@@ -60,11 +97,9 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
     setError(null);
 
     void api
-      .readDocumentText(root, record.id)
-      .then((text) => {
-        if (cancelled) return;
-        setContent(text);
-        setBaseline(text);
+      .readTextDocument(root, record.id)
+      .then((document) => {
+        if (!cancelled) applyDocument(document);
       })
       .catch((cause) => {
         if (!cancelled) setLoadError(describeError(cause));
@@ -76,7 +111,7 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [root, record.id, editable]);
+  }, [root, record.id, editable, applyDocument]);
 
   useEffect(() => {
     if (!notice) return;
@@ -104,15 +139,38 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
       }
     }
 
-    if (!editable || loading || saving.current || content === baseline) return false;
+    if (
+      !editable ||
+      loading ||
+      saving.current ||
+      (content === baseline && !metadataChanged)
+    ) {
+      return false;
+    }
+
+    if (lossy) {
+      setError(
+        'This file could not be decoded cleanly. Reopen it with the correct encoding, or use Save as UTF-8.',
+      );
+      return false;
+    }
 
     saving.current = true;
     setBusy(true);
     setError(null);
 
     try {
-      const updated = await api.saveDocument(root, record.id, content);
+      const updated = await api.saveTextDocument(
+        root,
+        record.id,
+        content,
+        encoding,
+        lineEnding,
+      );
       setBaseline(content);
+      setDetectedEncoding(encoding);
+      setSavedLineEnding(lineEnding);
+      setMixedLineEndings(false);
       onRecordUpdated(updated);
       setNotice('Saved.');
       return true;
@@ -131,6 +189,10 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
     loading,
     content,
     baseline,
+    metadataChanged,
+    lossy,
+    encoding,
+    lineEnding,
     root,
     record.id,
     onRecordUpdated,
@@ -162,6 +224,61 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
     else onBack();
   }
 
+  async function reopenWithEncoding() {
+    setConfirmReopen(false);
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+
+    try {
+      const next = await api.readTextDocumentAs(root, record.id, encoding);
+      applyDocument(next);
+      setNotice(`Reopened as ${ENCODING_LABELS[encoding]}.`);
+    } catch (cause) {
+      setError(describeError(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function requestReopen() {
+    if (dirty) setConfirmReopen(true);
+    else void reopenWithEncoding();
+  }
+
+  // A lossy decode inserted replacement characters. Saving is blocked by
+  // default, but the user can explicitly choose to write the buffer as UTF-8.
+  async function saveAsUtf8() {
+    if (busy || loading || saving.current) return;
+
+    saving.current = true;
+    setBusy(true);
+    setError(null);
+
+    try {
+      const updated = await api.saveTextDocument(
+        root,
+        record.id,
+        content,
+        'utf8',
+        lineEnding,
+      );
+      setBaseline(content);
+      setEncoding('utf8');
+      setDetectedEncoding('utf8');
+      setSavedLineEnding(lineEnding);
+      setLossy(false);
+      setMixedLineEndings(false);
+      onRecordUpdated(updated);
+      setNotice('Saved as UTF-8.');
+    } catch (cause) {
+      setError(describeError(cause));
+    } finally {
+      saving.current = false;
+      setBusy(false);
+    }
+  }
+
   async function exportDocument() {
     if (busy || loading) return;
 
@@ -181,13 +298,17 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
       if (kind === 'pdf' && pdfRef.current?.isDirty()) {
         const bytes = await pdfRef.current.buildBytes();
         await api.exportDocumentBytes(destination, bytes);
-      } else {
-        await api.exportDocument(
+      } else if (editable) {
+        await api.exportTextDocument(
           root,
           record.id,
           destination,
-          editable ? content : null,
+          content,
+          encoding,
+          lineEnding,
         );
+      } else {
+        await api.exportDocument(root, record.id, destination, null);
       }
       setNotice(`Exported to ${destination}.`);
     } catch (cause) {
@@ -229,7 +350,7 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
               type="button"
               className="primary"
               onClick={() => void save()}
-              disabled={!dirty || busy}
+              disabled={!dirty || busy || lossy}
             >
               {busy ? 'Saving…' : 'Save'}
             </button>
@@ -256,7 +377,7 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
           <>
             <div className={preview ? 'editor-pane is-hidden' : 'editor-pane'}>
               <TextEditor
-                key={record.id}
+                key={`${record.id}:${editorKey}`}
                 value={content}
                 markdown={kind === 'markdown'}
                 visible={!preview}
@@ -277,6 +398,86 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
               <span className={dirty ? 'dirty' : undefined}>
                 {dirty ? 'Unsaved changes' : 'Saved'}
               </span>
+
+              <span className="footer-meta">
+                {ENCODING_LABELS[encoding]} · {LINE_ENDING_LABELS[lineEnding]}
+              </span>
+
+              <label className="footer-field">
+                Encoding
+                <select
+                  value={encoding}
+                  onChange={(event) =>
+                    setEncoding(event.target.value as TextEncoding)
+                  }
+                  disabled={busy}
+                >
+                  {ENCODING_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="footer-field">
+                Line endings
+                <select
+                  value={lineEnding}
+                  onChange={(event) =>
+                    setLineEnding(event.target.value as LineEnding)
+                  }
+                  disabled={busy}
+                >
+                  {LINE_ENDING_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {encoding !== detectedEncoding && (
+                <button
+                  type="button"
+                  className="footer-action"
+                  onClick={requestReopen}
+                  disabled={busy}
+                >
+                  Reopen with this encoding
+                </button>
+              )}
+
+              {content.length > 0 && !content.endsWith('\n') && (
+                <span className="footer-note">No final newline</span>
+              )}
+              {record.size > 5 * 1024 * 1024 && (
+                <span className="footer-warning">
+                  Large file ({formatSize(record.size)}); editing may be slow.
+                </span>
+              )}
+              {mixedLineEndings && (
+                <span className="footer-warning">
+                  Mixed line endings; saving uses{' '}
+                  {LINE_ENDING_LABELS[lineEnding]}.
+                </span>
+              )}
+              {lossy && (
+                <>
+                  <span className="footer-warning">
+                    Some bytes could not be decoded. Reopen with the correct
+                    encoding before saving.
+                  </span>
+                  <button
+                    type="button"
+                    className="footer-action"
+                    onClick={() => void saveAsUtf8()}
+                    disabled={busy}
+                  >
+                    Save as UTF-8
+                  </button>
+                </>
+              )}
             </footer>
           </>
         )
@@ -315,6 +516,17 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
             setConfirmDiscard(false);
             onBack();
           }}
+        />
+      )}
+
+      {confirmReopen && (
+        <ConfirmDialog
+          busy={busy}
+          title="Reopen with this encoding?"
+          body={`Reopening re-reads "${record.name}" from disk as ${ENCODING_LABELS[encoding]}. Unsaved changes will be discarded.`}
+          confirmLabel="Reopen"
+          onCancel={() => setConfirmReopen(false)}
+          onConfirm={() => void reopenWithEncoding()}
         />
       )}
     </main>
