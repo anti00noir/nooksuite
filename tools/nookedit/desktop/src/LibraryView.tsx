@@ -5,12 +5,13 @@ import { open } from '@tauri-apps/plugin-dialog';
 
 import { ConfirmDialog } from './ConfirmDialog';
 import { DocumentRow } from './DocumentRow';
-import { api, type DocumentRecord, type LibrarySnapshot } from './lib/api';
+import { api, type DocumentRecord, type Draft, type LibrarySnapshot } from './lib/api';
 import { describeError } from './lib/errors';
-import { formatSize } from './lib/format';
+import { formatDateTime, formatSize } from './lib/format';
 
 type Props = {
   snapshot: LibrarySnapshot;
+  drafts: Draft[];
   busy: boolean;
   error: string | null;
   notice: string | null;
@@ -24,6 +25,7 @@ type Props = {
 
 export function LibraryView({
   snapshot,
+  drafts,
   busy,
   error,
   notice,
@@ -215,6 +217,40 @@ export function LibraryView({
         </p>
       )}
       {notice && <p className="status notice">{notice}</p>}
+
+      {drafts.length > 0 && (
+        <section className="draft-recovery" aria-label="Unsaved drafts">
+          <div className="draft-recovery-head">
+            <strong>
+              {drafts.length === 1
+                ? 'An unsaved draft is available'
+                : `${drafts.length} unsaved drafts are available`}
+            </strong>
+            <span>Open a document to restore or discard its draft.</span>
+          </div>
+          <ul>
+            {drafts.map((draft) => {
+              const record = snapshot.records.find(
+                (candidate) => candidate.id === draft.documentId,
+              );
+              if (!record) return null;
+
+              return (
+                <li key={draft.documentId}>
+                  <button
+                    type="button"
+                    className="draft-open"
+                    onClick={() => onOpenDocument(record)}
+                  >
+                    {record.name}
+                  </button>
+                  <span>{formatDateTime(draft.savedAt)}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       {snapshot.records.length === 0 ? (
         <section className="empty">

@@ -466,6 +466,7 @@ button.back {
 .doc-footer {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 18px;
   padding: 8px 24px;
   border-top: 1px solid var(--border);
@@ -476,10 +477,6 @@ button.back {
 
 .doc-footer .dirty {
   color: #ffcf8a;
-}
-
-.doc-footer {
-  align-items: center;
 }
 
 .footer-meta {
@@ -529,6 +526,81 @@ button.back {
 
 .footer-warning {
   color: #ffcf8a;
+}
+
+/* Crash-recovery drafts */
+
+.draft-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 12px 24px 0;
+  padding: 12px 16px;
+  border: 1px solid rgba(255, 207, 138, 0.45);
+  border-radius: 10px;
+  background: rgba(255, 207, 138, 0.08);
+}
+
+.draft-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.draft-copy span {
+  color: var(--muted);
+}
+
+.draft-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+.draft-recovery {
+  margin: 0 28px 16px;
+  padding: 12px 16px;
+  border: 1px solid rgba(255, 207, 138, 0.45);
+  border-radius: 10px;
+  background: rgba(255, 207, 138, 0.08);
+}
+
+.draft-recovery-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+
+.draft-recovery-head span {
+  color: var(--muted);
+}
+
+.draft-recovery ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.draft-recovery li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+}
+
+.draft-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 .unsupported {

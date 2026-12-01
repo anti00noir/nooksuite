@@ -1,11 +1,17 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 
 import { LibraryView } from './LibraryView';
 import { SetupView } from './SetupView';
 import { runHeadless } from './headless';
-import { api, type DocumentRecord, type HeadlessConfig, type LibrarySnapshot } from './lib/api';
+import {
+  api,
+  type DocumentRecord,
+  type Draft,
+  type HeadlessConfig,
+  type LibrarySnapshot,
+} from './lib/api';
 import { describeError } from './lib/errors';
 
 // The editor, PDF viewer, and Markdown renderer are only needed once a
@@ -28,10 +34,32 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<Draft[]>([]);
 
   const available = isTauri();
   const openRecord =
     snapshot?.records.find((record) => record.id === openId) ?? null;
+
+  // Only show drafts whose document still exists in this library.
+  const refreshDrafts = useCallback(async () => {
+    if (!snapshot) {
+      setDrafts([]);
+      return;
+    }
+
+    try {
+      const stored = await api.listDrafts(snapshot.libraryId);
+      const ids = new Set(snapshot.records.map((record) => record.id));
+      setDrafts(stored.filter((draft) => ids.has(draft.documentId)));
+    } catch (cause) {
+      console.warn('Could not read drafts', cause);
+      setDrafts([]);
+    }
+  }, [snapshot]);
+
+  useEffect(() => {
+    void refreshDrafts();
+  }, [refreshDrafts]);
 
   function updateRecord(updated: DocumentRecord) {
     setSnapshot((current) =>
@@ -157,8 +185,12 @@ export default function App() {
       <Suspense fallback={<main className="app-loading">Opening document…</main>}>
         <DocumentView
           root={snapshot.root}
+          libraryId={snapshot.libraryId}
           record={openRecord}
-          onBack={() => setOpenId(null)}
+          onBack={() => {
+            setOpenId(null);
+            void refreshDrafts();
+          }}
           onRecordUpdated={updateRecord}
         />
       </Suspense>
@@ -168,6 +200,7 @@ export default function App() {
   return (
     <LibraryView
       snapshot={snapshot}
+      drafts={drafts}
       busy={busy}
       error={error}
       notice={notice}

@@ -3,5 +3,10 @@
   "identifier": "default",
   "description": "Default capability for the NookEdit window.",
   "windows": ["main"],
-  "permissions": ["core:default", "dialog:default"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-destroy",
+    "dialog:default",
+    "dialog:allow-ask"
+  ]
 }

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { save as saveFile } from '@tauri-apps/plugin-dialog';
+import { isTauri } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { ask, save as saveFile } from '@tauri-apps/plugin-dialog';
 
 import { ConfirmDialog } from './ConfirmDialog';
 import { ImagePreview } from './ImagePreview';
@@ -9,6 +11,7 @@ import { TextEditor } from './TextEditor';
 import {
   api,
   type DocumentRecord,
+  type Draft,
   type LineEnding,
   type TextDocument,
   type TextEncoding,
@@ -21,7 +24,7 @@ import {
   wordCount,
 } from './lib/documents';
 import { describeError } from './lib/errors';
-import { formatDate, formatSize } from './lib/format';
+import { formatDate, formatDateTime, formatSize } from './lib/format';
 import {
   ENCODING_LABELS,
   ENCODING_OPTIONS,
@@ -31,12 +34,19 @@ import {
 
 type Props = {
   root: string;
+  libraryId: string;
   record: DocumentRecord;
   onBack: () => void;
   onRecordUpdated: (record: DocumentRecord) => void;
 };
 
-export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
+export function DocumentView({
+  root,
+  libraryId,
+  record,
+  onBack,
+  onRecordUpdated,
+}: Props) {
   const kind = documentKind(record);
   const editable = isTextKind(kind);
   const canSave = editable || kind === 'pdf';
@@ -61,6 +71,11 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
   const [mixedLineEndings, setMixedLineEndings] = useState(false);
   const [lossy, setLossy] = useState(false);
   const [editorKey, setEditorKey] = useState(0);
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [draftBase, setDraftBase] = useState<{
+    updatedAt: string;
+    size: number;
+  } | null>(null);
   const saving = useRef(false);
 
   const metadataChanged =
@@ -71,6 +86,38 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
     : kind === 'pdf'
       ? pdfDirty
       : false;
+
+  const draftConflict = draft
+    ? draft.baseUpdatedAt !== record.updatedAt || draft.baseSize !== record.size
+    : false;
+
+  const conflict = draftBase
+    ? draftBase.updatedAt !== record.updatedAt || draftBase.size !== record.size
+    : false;
+
+  // The close handler is registered once per document, so it reads the latest
+  // buffer through this ref instead of re-subscribing on every keystroke.
+  const latest = useRef({
+    dirty,
+    editable,
+    kind,
+    content,
+    encoding,
+    lineEnding,
+    draft,
+  });
+
+  useEffect(() => {
+    latest.current = {
+      dirty,
+      editable,
+      kind,
+      content,
+      encoding,
+      lineEnding,
+      draft,
+    };
+  });
 
   const applyDocument = useCallback((next: TextDocument) => {
     setContent(next.text);
@@ -98,8 +145,28 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
 
     void api
       .readTextDocument(root, record.id)
-      .then((document) => {
-        if (!cancelled) applyDocument(document);
+      .then(async (document) => {
+        if (cancelled) return;
+        applyDocument(document);
+
+        // A draft that matches the file exactly is just leftover bookkeeping.
+        try {
+          const saved = await api.readDraft(libraryId, record.id);
+          if (cancelled || !saved) return;
+
+          if (
+            saved.text === document.text &&
+            saved.encoding === document.encoding &&
+            saved.lineEnding === document.lineEnding
+          ) {
+            await api.removeDraft(libraryId, record.id);
+            return;
+          }
+
+          setDraft(saved);
+        } catch (cause) {
+          if (!cancelled) setError(describeError(cause));
+        }
       })
       .catch((cause) => {
         if (!cancelled) setLoadError(describeError(cause));
@@ -111,7 +178,7 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [root, record.id, editable, applyDocument]);
+  }, [root, libraryId, record.id, editable, applyDocument]);
 
   useEffect(() => {
     if (!notice) return;
@@ -119,6 +186,137 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
     const timer = window.setTimeout(() => setNotice(null), 4000);
     return () => window.clearTimeout(timer);
   }, [notice]);
+
+  // Autosave a draft while the buffer is dirty. Debounced so typing does not
+  // write on every keystroke; the close handler flushes immediately.
+  useEffect(() => {
+    if (!editable || loading || !dirty || draft) return;
+
+    const timer = window.setTimeout(() => {
+      void api
+        .saveDraft({
+          libraryId,
+          documentId: record.id,
+          documentName: record.name,
+          text: content,
+          encoding,
+          lineEnding,
+          baseUpdatedAt: draftBase?.updatedAt ?? record.updatedAt,
+          baseSize: draftBase?.size ?? record.size,
+          savedAt: new Date().toISOString(),
+        })
+        .catch((cause) => setError(describeError(cause)));
+    }, 750);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    editable,
+    loading,
+    dirty,
+    draft,
+    draftBase,
+    libraryId,
+    record.id,
+    record.name,
+    record.updatedAt,
+    record.size,
+    content,
+    encoding,
+    lineEnding,
+  ]);
+
+  const flushDraft = useCallback(async () => {
+    const current = latest.current;
+    if (!current.editable || !current.dirty || current.draft) return;
+
+    await api.saveDraft({
+      libraryId,
+      documentId: record.id,
+      documentName: record.name,
+      text: current.content,
+      encoding: current.encoding,
+      lineEnding: current.lineEnding,
+      baseUpdatedAt: draftBase?.updatedAt ?? record.updatedAt,
+      baseSize: draftBase?.size ?? record.size,
+      savedAt: new Date().toISOString(),
+    });
+  }, [
+    libraryId,
+    record.id,
+    record.name,
+    record.updatedAt,
+    record.size,
+    draftBase,
+  ]);
+
+  // Guard the native window. The draft is written before the prompt, so even
+  // a crash or a forced close leaves the latest buffer recoverable.
+  useEffect(() => {
+    if (!isTauri()) return;
+
+    const appWindow = getCurrentWindow();
+    let unlisten: (() => void) | undefined;
+    let disposed = false;
+
+    void appWindow
+      .onCloseRequested(async (event) => {
+        const current = latest.current;
+        if (!current.dirty) return;
+
+        event.preventDefault();
+
+        if (current.editable) {
+          try {
+            await flushDraft();
+          } catch (cause) {
+            setError(describeError(cause));
+          }
+        }
+
+        let close = false;
+
+        try {
+          close = await ask(
+            current.editable
+              ? 'You have unsaved changes. A draft is kept so you can recover them next time. Close anyway?'
+              : 'You have unsaved changes. Close anyway?',
+            {
+              title: 'Close NookEdit?',
+              kind: 'warning',
+              okLabel: 'Close',
+              cancelLabel: 'Cancel',
+            },
+          );
+        } catch (cause) {
+          setError(describeError(cause));
+        }
+
+        if (close) await appWindow.destroy();
+      })
+      .then((off) => {
+        if (disposed) off();
+        else unlisten = off;
+      })
+      .catch((cause) => setError(describeError(cause)));
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [flushDraft]);
+
+  // Browser fallback for development, where there is no native window API.
+  useEffect(() => {
+    if (!dirty || isTauri()) return;
+
+    function onBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [dirty]);
 
   const save = useCallback(async () => {
     if (busy) return false;
@@ -171,7 +369,17 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
       setDetectedEncoding(encoding);
       setSavedLineEnding(lineEnding);
       setMixedLineEndings(false);
+      setDraft(null);
+      setDraftBase(null);
       onRecordUpdated(updated);
+
+      // The saved bytes are now the source of truth.
+      try {
+        await api.removeDraft(libraryId, record.id);
+      } catch {
+        // A leftover draft is harmless; the next open discards it if it matches.
+      }
+
       setNotice('Saved.');
       return true;
     } catch (cause) {
@@ -194,6 +402,7 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
     encoding,
     lineEnding,
     root,
+    libraryId,
     record.id,
     onRecordUpdated,
   ]);
@@ -232,6 +441,17 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
 
     try {
       const next = await api.readTextDocumentAs(root, record.id, encoding);
+
+      // Reopening is an explicit choice to start over from the file.
+      if (draft) {
+        try {
+          await api.removeDraft(libraryId, record.id);
+        } catch {
+          // Ignore a draft that could not be removed.
+        }
+      }
+      setDraft(null);
+      setDraftBase(null);
       applyDocument(next);
       setNotice(`Reopened as ${ENCODING_LABELS[encoding]}.`);
     } catch (cause) {
@@ -244,6 +464,40 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
   function requestReopen() {
     if (dirty) setConfirmReopen(true);
     else void reopenWithEncoding();
+  }
+
+  function restoreDraft() {
+    if (!draft) return;
+
+    const changed = draftConflict;
+    setContent(draft.text);
+    setEncoding(draft.encoding);
+    setLineEnding(draft.lineEnding);
+    setLossy(false);
+    setMixedLineEndings(false);
+    // Keep the draft's original base so the conflict warning survives another
+    // crash and a later autosave.
+    setDraftBase({ updatedAt: draft.baseUpdatedAt, size: draft.baseSize });
+    setDraft(null);
+    setEditorKey((key) => key + 1);
+    setNotice(
+      changed
+        ? 'Draft restored. The file changed on disk; saving will overwrite it.'
+        : 'Draft restored. Save to keep it.',
+    );
+  }
+
+  async function discardDraft() {
+    if (!draft) return;
+
+    try {
+      await api.removeDraft(libraryId, record.id);
+      setDraft(null);
+      setDraftBase(null);
+      setNotice('Draft discarded.');
+    } catch (cause) {
+      setError(describeError(cause));
+    }
   }
 
   // A lossy decode inserted replacement characters. Saving is blocked by
@@ -269,7 +523,16 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
       setSavedLineEnding(lineEnding);
       setLossy(false);
       setMixedLineEndings(false);
+      setDraft(null);
+      setDraftBase(null);
       onRecordUpdated(updated);
+
+      try {
+        await api.removeDraft(libraryId, record.id);
+      } catch {
+        // A leftover draft is harmless.
+      }
+
       setNotice('Saved as UTF-8.');
     } catch (cause) {
       setError(describeError(cause));
@@ -375,6 +638,30 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
           <div className="doc-loading">{loadError}</div>
         ) : (
           <>
+            {draft && (
+              <div className="draft-banner" role="status">
+                <div className="draft-copy">
+                  <strong>
+                    Unsaved changes from {formatDateTime(draft.savedAt)} are
+                    available.
+                  </strong>
+                  <span>
+                    {draftConflict
+                      ? ' The file changed on disk after this draft; saving will overwrite it.'
+                      : ' Restore them or discard the draft.'}
+                  </span>
+                </div>
+                <div className="draft-actions">
+                  <button type="button" className="primary" onClick={restoreDraft}>
+                    Restore draft
+                  </button>
+                  <button type="button" onClick={() => void discardDraft()}>
+                    Discard draft
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className={preview ? 'editor-pane is-hidden' : 'editor-pane'}>
               <TextEditor
                 key={`${record.id}:${editorKey}`}
@@ -462,6 +749,12 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
                   {LINE_ENDING_LABELS[lineEnding]}.
                 </span>
               )}
+              {conflict && (
+                <span className="footer-warning">
+                  This file changed on disk after the draft; saving overwrites
+                  it.
+                </span>
+              )}
               {lossy && (
                 <>
                   <span className="footer-warning">
@@ -514,6 +807,11 @@ export function DocumentView({ root, record, onBack, onRecordUpdated }: Props) {
           onCancel={() => setConfirmDiscard(false)}
           onConfirm={() => {
             setConfirmDiscard(false);
+            if (editable) {
+              void api.removeDraft(libraryId, record.id).catch(() => {
+                // A leftover draft is harmless; the next open discards it.
+              });
+            }
             onBack();
           }}
         />
