@@ -3,8 +3,9 @@
 Native document app built with Tauri 2, React, and TypeScript. Text and Markdown
 get a CodeMirror editor (with a Markdown preview) that preserves their encoding,
 line endings, and BOM; code and config files get syntax highlighting; HTML gets
-a sandboxed preview. PDFs get a pdf.js viewer with page operations, AcroForm
-filling, and note/highlight annotations, and every format can be exported.
+a sandboxed preview; CSV and TSV get a read-only table view. PDFs get a pdf.js
+viewer with page operations, AcroForm filling, and note/highlight annotations,
+and every format can be exported.
 
 The on-disk format is specified in
 [`docs/library-format.md`](../../../docs/library-format.md). The Rust
@@ -38,6 +39,13 @@ fallback used by NookBin.
      on the next save, and **Reopen with this encoding** re-reads the bytes when
      detection guessed wrong. A character the target encoding cannot represent
      blocks the save with a message instead of silently replacing it.
+   - CSV and TSV open in a read-only table with spreadsheet column labels,
+     sticky headers, and row numbers. The delimiter is detected from the
+     content and can be overridden (comma, tab, semicolon, or pipe). Quoted
+     fields, escaped quotes, and embedded newlines are parsed. **Raw** switches
+     to the normal editor; edits still save through the same encoding and
+     line-ending pipeline. Tables render the first 1,000 rows and 60 columns;
+     Raw shows the rest.
    - PDFs open in a canvas viewer with page navigation, zoom, fit-width, and
      fit-page. The Pages view shows thumbnails and lets you rotate, reorder,
      duplicate, and delete pages, with Undo and Revert. The Form panel fills
@@ -117,6 +125,8 @@ The script also sets `NOOKEDIT_HEADLESS_LIBRARY_ROOT` and
   editor uses,
 - checks the format registry (extension and media-type lookup, text fallback,
   unknown formats) and the HTML sandbox (CSP injection and fragment wrapping),
+- parses quoted CSV and checks delimiter detection for comma, semicolon, and
+  tab files, trailing newlines, and column labels,
 - imports the PDF fixture and renders page one from the bytes IPC returned,
 - rotates, duplicates, moves, and deletes pages, undoes one change, saves the
   rewritten PDF through the binary IPC path, and reads it back to confirm the
@@ -166,7 +176,8 @@ npm run spike:headless -- --debug          # force the debug build
 - `src/TextEditor.tsx` — CodeMirror 6, with per-language packages loaded on
   demand; `src/MarkdownPreview.tsx` — rendered Markdown;
   `src/HtmlPreview.tsx` and `src/lib/html.ts` — the sandboxed HTML preview and
-  its CSP injection.
+  its CSP injection; `src/CsvTable.tsx` and `src/lib/csv.ts` — the read-only
+  CSV/TSV table and its delimiter-aware parser.
 - `src/PdfViewer.tsx` — pdf.js canvas viewer, thumbnail page editor, and form
   state; `src/PdfFormPanel.tsx` — page-grouped form controls;
   `src/lib/pdf-pages.ts` — page-plan reducer and the pdf.js save/extract path;

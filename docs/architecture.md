@@ -195,6 +195,14 @@ than another branch in the viewer.
   and a missing final newline are reported; a lossy decode blocks the normal
   save but offers **Save as UTF-8**. A target encoding that cannot represent a
   character returns an error rather than writing replacement bytes.
+- CSV and TSV open in a read-only table by default. `src/lib/csv.ts` parses
+  quoted fields, doubled quotes, embedded newlines, and comma/tab/semicolon/pipe
+  delimiters, and detects the delimiter by scoring column-count consistency
+  across a sample. The toolbar can override it. The table shows spreadsheet
+  column labels, sticky headers and row numbers, and caps rendering at 1,000
+  rows and 60 columns; **Raw** switches to the normal editor, which keeps the
+  same encoding and line-ending save path. Edits are not written from the table,
+  so the original formatting is never rewritten by a view.
 - PDFs are read as bytes and rendered by pdf.js to a canvas, with page
   navigation, zoom, fit-width, and fit-page. The Pages view shows a lazy
   thumbnail grid where pages can be rotated, reordered, duplicated, deleted,
