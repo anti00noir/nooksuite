@@ -634,6 +634,124 @@ button.back {
   margin: 0 0 18px;
 }
 
+/* CSV / TSV */
+
+.csv-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  background: #0b0c0d;
+}
+
+.csv-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.csv-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.csv-field select {
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #15181b;
+  color: var(--text);
+  font: inherit;
+}
+
+.csv-note {
+  margin-left: auto;
+}
+
+.csv-notice {
+  margin: 0;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(255, 207, 138, 0.08);
+  color: #ffcf8a;
+  font-size: 12px;
+}
+
+.csv-empty {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  color: var(--muted);
+}
+
+.csv-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.csv-table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+  color: #dfe3e7;
+  font-size: 12px;
+}
+
+.csv-table th,
+.csv-table td {
+  padding: 5px 10px;
+  overflow: hidden;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.csv-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--panel-2);
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.csv-table tbody tr:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.csv-table .csv-rownum {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  width: 56px;
+  background: var(--panel);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+  text-align: right;
+}
+
+.csv-table thead .csv-rownum {
+  z-index: 2;
+  background: var(--panel-2);
+}
+
+.csv-table tbody tr:hover .csv-rownum {
+  background: #14171a;
+}
+
 /* Markdown preview */
 
 .markdown {

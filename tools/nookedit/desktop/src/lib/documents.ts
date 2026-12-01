@@ -6,6 +6,7 @@ export type PreviewKind =
   | 'html'
   | 'pdf'
   | 'image'
+  | 'csv'
   | 'none';
 
 export type EditorLanguage =
@@ -119,8 +120,24 @@ export const FORMATS: readonly DocumentFormat[] = [
     ['sh', 'bash', 'zsh', 'fish', 'bat', 'cmd', 'ps1'],
     null,
   ),
-  textFormat('csv', 'CSV', ['csv'], null, ['text/csv']),
-  textFormat('tsv', 'TSV', ['tsv'], null, ['text/tab-separated-values']),
+  {
+    id: 'csv',
+    label: 'CSV',
+    extensions: ['csv'],
+    mediaTypes: ['text/csv'],
+    preview: 'csv',
+    editable: true,
+    language: null,
+  },
+  {
+    id: 'tsv',
+    label: 'TSV',
+    extensions: ['tsv'],
+    mediaTypes: ['text/tab-separated-values'],
+    preview: 'csv',
+    editable: true,
+    language: null,
+  },
   textFormat(
     'plaintext',
     'Text',
@@ -242,6 +259,12 @@ export function exportFilters(
       return [
         { name: 'Plain text', extensions: ['txt'] },
         { name: 'Markdown', extensions: ['md', 'markdown'] },
+      ];
+    case 'csv':
+      return [
+        { name: 'CSV', extensions: ['csv'] },
+        { name: 'TSV', extensions: ['tsv'] },
+        { name: 'Plain text', extensions: ['txt'] },
       ];
     case 'image':
       return [

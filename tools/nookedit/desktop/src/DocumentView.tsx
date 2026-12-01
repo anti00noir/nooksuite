@@ -4,6 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ask, save as saveFile } from '@tauri-apps/plugin-dialog';
 
 import { ConfirmDialog } from './ConfirmDialog';
+import { CsvTable } from './CsvTable';
 import { HtmlPreview } from './HtmlPreview';
 import { ImagePreview } from './ImagePreview';
 import { MarkdownPreview } from './MarkdownPreview';
@@ -50,7 +51,9 @@ export function DocumentView({
   const editable = format.editable;
   const canSave = editable || format.preview === 'pdf';
   const hasPreview =
-    format.preview === 'markdown' || format.preview === 'html';
+    format.preview === 'markdown' ||
+    format.preview === 'html' ||
+    format.preview === 'csv';
 
   const pdfRef = useRef<PdfViewerHandle>(null);
   const [pdfDirty, setPdfDirty] = useState(false);
@@ -61,7 +64,7 @@ export function DocumentView({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [preview, setPreview] = useState(false);
+  const [preview, setPreview] = useState(format.preview === 'csv');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [confirmReopen, setConfirmReopen] = useState(false);
   const [encoding, setEncoding] = useState<TextEncoding>('utf8');
@@ -78,6 +81,19 @@ export function DocumentView({
     size: number;
   } | null>(null);
   const saving = useRef(false);
+
+  const previewLabel =
+    format.preview === 'csv'
+      ? preview
+        ? 'Raw'
+        : 'Table'
+      : format.preview === 'html'
+        ? preview
+          ? 'Source'
+          : 'Preview'
+        : preview
+          ? 'Write'
+          : 'Preview';
 
   const metadataChanged =
     encoding !== detectedEncoding || lineEnding !== savedLineEnding;
@@ -604,11 +620,7 @@ export function DocumentView({
         <div className="doc-header-actions">
           {hasPreview && (
             <button type="button" onClick={() => setPreview((value) => !value)}>
-              {preview
-                ? format.preview === 'html'
-                  ? 'Source'
-                  : 'Write'
-                : 'Preview'}
+              {previewLabel}
             </button>
           )}
           {canSave && (
@@ -685,6 +697,9 @@ export function DocumentView({
               <div className="preview-pane preview-html">
                 <HtmlPreview source={content} />
               </div>
+            )}
+            {preview && format.preview === 'csv' && (
+              <CsvTable text={content} />
             )}
 
             <footer className="doc-footer">
