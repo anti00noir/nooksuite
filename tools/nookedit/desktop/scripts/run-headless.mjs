@@ -221,6 +221,56 @@ if (report.formatsError) {
   console.error(`format check error: ${report.formatsError}`);
 }
 
+if (report.csv) {
+  const {
+    delimiter,
+    delimiterLabel,
+    rows,
+    columns,
+    quotedComma,
+    escapedQuote,
+    lastCell,
+    trailingNewlineRows,
+    semicolon,
+    tab,
+    spacedQuote,
+    emptyRows,
+    columnLabels,
+  } = report.csv;
+  console.log(
+    `csv check: delimiter=${JSON.stringify(delimiter)}/${delimiterLabel} ` +
+      `rows=${rows} columns=${columns} quotedComma=${quotedComma} ` +
+      `escapedQuote=${escapedQuote} lastCell=${lastCell} ` +
+      `trailing=${trailingNewlineRows} semicolon=${semicolon} tab=${tab} ` +
+      `spacedQuote=${spacedQuote} emptyRows=${emptyRows} ` +
+      `labels=${columnLabels.join(',')}`,
+  );
+
+  if (
+    delimiter !== ',' ||
+    delimiterLabel !== 'Comma' ||
+    rows !== 3 ||
+    columns !== 2 ||
+    !quotedComma ||
+    !escapedQuote ||
+    !lastCell ||
+    trailingNewlineRows !== 1 ||
+    !semicolon ||
+    !tab ||
+    !spacedQuote ||
+    emptyRows !== 0 ||
+    columnLabels.join(',') !== 'A,Z,AA,ZZ'
+  ) {
+    process.exitCode = 1;
+    console.error('csv check failed');
+  }
+}
+
+if (report.csvError) {
+  process.exitCode = 1;
+  console.error(`csv check error: ${report.csvError}`);
+}
+
 if (report.pdfViewer) {
   const { name, pages, width, height, byteLength } = report.pdfViewer;
   console.log(

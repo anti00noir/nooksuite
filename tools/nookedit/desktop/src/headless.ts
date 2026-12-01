@@ -617,6 +617,42 @@ export async function runHeadless(config: HeadlessConfig) {
     report.formatsError = describeError(error);
   }
 
+  // Parse a quoted CSV sample and a couple of delimiter variants. The table
+  // view is read-only, so this is the layer that has to preserve fields.
+  try {
+    const { columnLabel, delimiterLabel, parseDelimited } = await import(
+      './lib/csv'
+    );
+
+    const sample =
+      'name,note\n"Ada, Lovelace","said ""hi""\nnext line"\nBob,ok\n';
+    const parsed = parseDelimited(sample);
+    const semicolon = parseDelimited('a;b;c\n1;2;3\n');
+    const tabbed = parseDelimited('a\tb\n1\t2\n');
+    const trailing = parseDelimited('a,b\n');
+    const empty = parseDelimited('');
+    const spaced = parseDelimited('a, "b,c"\n');
+
+    report.csv = {
+      delimiter: parsed.delimiter,
+      delimiterLabel: delimiterLabel(parsed.delimiter),
+      rows: parsed.rowCount,
+      columns: parsed.columnCount,
+      quotedComma: parsed.rows[1]?.[0] === 'Ada, Lovelace',
+      escapedQuote: parsed.rows[1]?.[1] === 'said "hi"\nnext line',
+      lastCell: parsed.rows[2]?.[1] === 'ok',
+      trailingNewlineRows: trailing.rowCount,
+      semicolon: semicolon.delimiter === ';' && semicolon.columnCount === 3,
+      tab: tabbed.delimiter === '\t' && tabbed.columnCount === 2,
+      spacedQuote:
+        spaced.columnCount === 2 && spaced.rows[0]?.[1]?.trim() === 'b,c',
+      emptyRows: empty.rowCount,
+      columnLabels: [columnLabel(0), columnLabel(25), columnLabel(26), columnLabel(701)],
+    };
+  } catch (error) {
+    report.csvError = describeError(error);
+  }
+
   report.finishedAt = new Date().toISOString();
   await invoke('save_report', {
     path: config.reportPath,
