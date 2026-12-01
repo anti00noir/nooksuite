@@ -271,6 +271,41 @@ if (report.csvError) {
   console.error(`csv check error: ${report.csvError}`);
 }
 
+if (report.images) {
+  const {
+    source,
+    rotated,
+    flipped,
+    encodedBytes,
+    pngExtension,
+    gifExtension,
+    renamed,
+  } = report.images;
+  console.log(
+    `image check: source=${source} rotated=${rotated} flipped=${flipped} ` +
+      `bytes=${encodedBytes} png=${pngExtension} gif=${gifExtension} ` +
+      `renamed=${renamed}`,
+  );
+
+  if (
+    source !== '40x20' ||
+    rotated !== '20x40' ||
+    flipped !== '40x20' ||
+    encodedBytes <= 0 ||
+    pngExtension !== 'png' ||
+    gifExtension !== 'png' ||
+    renamed !== 'photo.old.png'
+  ) {
+    process.exitCode = 1;
+    console.error('image check failed');
+  }
+}
+
+if (report.imagesError) {
+  process.exitCode = 1;
+  console.error(`image check error: ${report.imagesError}`);
+}
+
 if (report.pdfViewer) {
   const { name, pages, width, height, byteLength } = report.pdfViewer;
   console.log(
@@ -354,6 +389,42 @@ if (report.pdfAnnotations) {
 if (report.pdfAnnotationsError) {
   console.error(`pdf annotations error: ${report.pdfAnnotationsError}`);
 }
+
+if (report.pdfCompose) {
+  const {
+    splitParts,
+    firstPages,
+    secondPages,
+    mergedPages,
+    importedName,
+    importedMediaType,
+    importedSize,
+    importedMatches,
+  } = report.pdfCompose;
+  console.log(
+    `pdf compose: parts=${splitParts} first=${firstPages} second=${secondPages} ` +
+      `merged=${mergedPages} imported=${JSON.stringify(importedName)} ` +
+      `type=${importedMediaType} size=${importedSize} matches=${importedMatches}`,
+  );
+
+  if (
+    splitParts !== 2 ||
+    firstPages !== 1 ||
+    secondPages !== 2 ||
+    mergedPages !== 3 ||
+    importedMediaType !== 'application/pdf' ||
+    !importedMatches
+  ) {
+    process.exitCode = 1;
+    console.error('pdf compose check failed');
+  }
+}
+
+if (report.pdfComposeError) {
+  process.exitCode = 1;
+  console.error(`pdf compose error: ${report.pdfComposeError}`);
+}
+
 if (report.ipcError) console.error(`ipc error: ${report.ipcError}`);
 if (report.pdfViewerError) console.error(`pdf viewer error: ${report.pdfViewerError}`);
 if (report.pdfPageOpsError) console.error(`pdf page ops error: ${report.pdfPageOpsError}`);

@@ -531,6 +531,63 @@ export async function runHeadless(config: HeadlessConfig) {
     }
   }
 
+  // Split a fixture into two parts, import one through the raw-bytes command,
+  // then merge the parts back and count pages with pdf.js.
+  if (config.pdfPath && config.libraryRoot) {
+    const root = config.libraryRoot;
+
+    try {
+      const outcome = await api.importDocuments(root, [config.pdfPath]);
+      const record = outcome.imported[0];
+      if (!record) {
+        throw new Error(outcome.errors[0] ?? 'The PDF fixture was not imported.');
+      }
+
+      const bytes = new Uint8Array(await api.readDocumentBytes(root, record.id));
+      const { mergePdfBytes, splitPdfBytes } = await import('./lib/pdf-compose');
+      const { pdfjs } = await import('./lib/pdf');
+
+      const countPages = async (data: Uint8Array) => {
+        const task = pdfjs.getDocument({ data: data.slice() });
+        const document = await task.promise;
+        const pages = document.numPages;
+        await task.destroy();
+        return pages;
+      };
+
+      const parts = await splitPdfBytes(bytes, [
+        { from: 0, to: 0 },
+        { from: 1, to: 2 },
+      ]);
+      const merged = await mergePdfBytes(parts.map((part) => part.bytes));
+
+      const imported = await api.importBytes(
+        root,
+        'headless split.pdf',
+        'application/pdf',
+        parts[0].bytes,
+      );
+      const importedBytes = new Uint8Array(
+        await api.readDocumentBytes(root, imported.id),
+      );
+
+      report.pdfCompose = {
+        splitParts: parts.length,
+        firstPages: await countPages(parts[0].bytes),
+        secondPages: await countPages(parts[1].bytes),
+        mergedPages: await countPages(merged),
+        importedName: imported.name,
+        importedMediaType: imported.mediaType,
+        importedSize: imported.size,
+        importedMatches:
+          importedBytes.byteLength === parts[0].bytes.byteLength &&
+          importedBytes.every((value, index) => value === parts[0].bytes[index]),
+      };
+    } catch (error) {
+      report.pdfComposeError = describeError(error);
+    }
+  }
+
   // Check the format registry and the HTML sandbox without opening a document.
   // The registry is pure data, so this catches an extension or media type that
   // would otherwise fall through to the "no preview" branch.
@@ -651,6 +708,63 @@ export async function runHeadless(config: HeadlessConfig) {
     };
   } catch (error) {
     report.csvError = describeError(error);
+  }
+
+  // Rotate and flip a generated image through the same canvas helpers the
+  // viewer uses, and check the output format mapping.
+  try {
+    const {
+      drawTransformed,
+      encodeCanvas,
+      imageOutputFor,
+      withExtension,
+    } = await import('./lib/image');
+
+    const source = document.createElement('canvas');
+    source.width = 40;
+    source.height = 20;
+    const context = source.getContext('2d');
+    if (!context) throw new Error('Could not create a source canvas.');
+    context.fillStyle = '#3a7bd5';
+    context.fillRect(0, 0, source.width, source.height);
+
+    const blob = await new Promise<Blob | null>((resolve) => {
+      source.toBlob(resolve, 'image/png');
+    });
+    if (!blob) throw new Error('Could not encode the source image.');
+
+    const url = URL.createObjectURL(blob);
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const next = new Image();
+      next.onload = () => resolve(next);
+      next.onerror = () => reject(new Error('Could not load the source image.'));
+      next.src = url;
+    });
+
+    const rotated = drawTransformed(
+      image,
+      { rotation: 90, flipX: false, flipY: false },
+      'image/png',
+    );
+    const flipped = drawTransformed(
+      image,
+      { rotation: 0, flipX: true, flipY: false },
+      'image/png',
+    );
+    const bytes = await encodeCanvas(rotated, 'image/png');
+    URL.revokeObjectURL(url);
+
+    report.images = {
+      source: `${image.naturalWidth}x${image.naturalHeight}`,
+      rotated: `${rotated.width}x${rotated.height}`,
+      flipped: `${flipped.width}x${flipped.height}`,
+      encodedBytes: bytes.byteLength,
+      pngExtension: imageOutputFor('image/png').extension,
+      gifExtension: imageOutputFor('image/gif').extension,
+      renamed: withExtension('photo.old.gif', 'png'),
+    };
+  } catch (error) {
+    report.imagesError = describeError(error);
   }
 
   report.finishedAt = new Date().toISOString();
