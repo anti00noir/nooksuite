@@ -118,6 +118,11 @@ make two sources of truth, and the bytes already carry the answer. If a future
 feature needs to remember an override, add optional record fields without
 changing `schemaVersion`.
 
+Unsaved editor buffers are also outside the library. NookEdit keeps recovery
+drafts in its app config directory (`drafts/<libraryId>/<documentId>.json`), so
+the library only ever contains saved bytes and another NookSuite tool never sees
+a half-finished edit.
+
 ## Ids
 
 Ids are opaque, filesystem-safe, and generated locally:

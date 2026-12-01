@@ -49,7 +49,12 @@ fallback used by NookBin.
    disk, including documents added by another NookSuite tool.
 
 Unsaved edits are guarded when leaving the editor. Closing the window while
-dirty is not guarded yet.
+dirty asks first; the latest buffer is written to a draft before the prompt, so
+a crash or a forced close can still be recovered. Drafts live in
+`<app config>\drafts\<libraryId>\<documentId>.json`, outside the library. The
+library screen lists drafts from a previous session; opening one offers
+**Restore draft** or **Discard draft**. If the file changed on disk after the
+draft was captured, the editor warns that saving will overwrite it.
 
 Saving uses pdf.js rather than pdf-lib: an unchanged page plan writes an
 incremental update, while a page edit rebuilds the page tree with
@@ -102,6 +107,8 @@ The script also sets `NOOKEDIT_HEADLESS_LIBRARY_ROOT` and
   same command the UI uses, and forces a reopen with a specific encoding,
 - imports a Windows-1252 CRLF file, edits it, saves, and confirms the bytes kept
   both the encoding and the line endings,
+- writes, reads, lists, and removes a draft through the same commands the
+  editor uses,
 - imports the PDF fixture and renders page one from the bytes IPC returned,
 - rotates, duplicates, moves, and deletes pages, undoes one change, saves the
   rewritten PDF through the binary IPC path, and reads it back to confirm the
@@ -129,20 +136,23 @@ npm run spike:headless -- --debug          # force the debug build
 - `../../../crates/nooksuite-library/src/text.rs` — encoding detection and
   line-ending analysis, plus the encoder that puts the original bytes back.
   UTF-8, UTF-8 with BOM, UTF-16 LE/BE, and Windows-1252; binary detection.
+- `../../../crates/nooksuite-library/src/drafts.rs` — crash-recovery drafts in
+  the app config directory, with atomic writes and conflict metadata.
 - `../../../crates/nooksuite-library/src/settings.rs` — `settings.json` in the
   app config directory; the host reads the same file.
 - `src-tauri/src/lib.rs` — Tauri commands (`open_library`, `import_documents`,
   `rename_document`, `remove_document`, `read_document_text`,
   `read_text_document`, `read_text_document_as`, `read_document_bytes`,
   `save_document`, `save_text_document`, `save_document_bytes`,
-  `export_document`, `export_text_document`, `export_bytes`,
-  `default_library_path`, settings, and the headless entry points).
+  `export_document`, `export_text_document`, `export_bytes`, `save_draft`,
+  `read_draft`, `remove_draft`, `list_drafts`, `default_library_path`, settings,
+  and the headless entry points).
 - `src/lib/api.ts` — typed wrappers for those commands.
 - `src/lib/text.ts` — encoding and line-ending labels for the status bar.
 - `src/LibraryView.tsx` / `src/DocumentRow.tsx` / `src/SetupView.tsx` — the
-  library UI.
-- `src/DocumentView.tsx` — the open-document shell, save/export, and dirty
-  handling.
+  library UI, including the draft-recovery list.
+- `src/DocumentView.tsx` — the open-document shell, save/export, autosaved
+  drafts, recovery, and the close guard.
 - `src/TextEditor.tsx` — CodeMirror 6; `src/MarkdownPreview.tsx` — rendered
   Markdown.
 - `src/PdfViewer.tsx` — pdf.js canvas viewer, thumbnail page editor, and form

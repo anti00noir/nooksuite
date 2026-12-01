@@ -148,6 +148,10 @@ NookEdit implements that layout in `crates/nooksuite-library/src/library.rs`:
   `export_text_document` uses the same encoder. `src/text.rs` owns detection,
   line-ending analysis, and binary rejection; `library.rs` only adds the record
   lookup and name-aware errors.
+- `drafts` stores unsaved editor buffers in
+  `<config>/drafts/<libraryId>/<documentId>.json` with the encoding, line
+  ending, and the record's `updatedAt`/size at capture time. It is deliberately
+  outside the library, so a crash cannot leave partial files beside a record.
 - `atomic_write` writes through `library.json.tmp` and renames over the index.
 - Ids, name normalization, media-type inference, and timestamp validation
   mirror `packages/core/src/library/`.
@@ -157,7 +161,8 @@ implementation of the format. Tauri commands (`open_library`, `import_documents`
 `rename_document`, `remove_document`, `read_document_text`,
 `read_text_document`, `read_text_document_as`, `read_document_bytes`,
 `save_document`, `save_text_document`, `save_document_bytes`, `export_document`,
-`export_text_document`, `export_bytes`) wrap those operations. The remembered
+`export_text_document`, `export_bytes`, `save_draft`, `read_draft`,
+`remove_draft`, `list_drafts`) wrap those operations. The remembered
 library path lives in
 `settings.json` in the app config directory, so the app reopens the last library
 on launch.
@@ -209,7 +214,15 @@ Export writes the current editor contents for text and Markdown (so unsaved
 edits are included) with the document's encoding and line endings, the edited
 PDF when page, form, or annotation changes are pending, and copies bytes for
 images and unknown formats. Leaving the editor with unsaved changes asks first.
-Closing the window is not guarded yet.
+
+While a text document is dirty, the editor autosaves a recovery draft (debounced)
+to `<app config>/drafts/<libraryId>/<documentId>.json`, outside the library.
+Saving removes it. The library screen lists drafts left by a previous session,
+and opening the document offers **Restore draft** or **Discard draft**. A draft
+stores the record's `updatedAt` and size at capture time, so a file that changed
+on disk is flagged as a conflict and the save warning says it will overwrite.
+The window close request is intercepted: the latest buffer is flushed to a draft
+first, then a native prompt asks whether to close.
 
 PDF form filling covers AcroForm text, checkbox, radio, and choice widgets on
 the pages included in the plan. Annotations cover sticky notes and highlight
