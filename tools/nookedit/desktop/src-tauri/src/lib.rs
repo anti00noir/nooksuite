@@ -170,6 +170,8 @@ fn save_text_document(
 
 const ROOT_HEADER: &str = "x-nooksuite-root";
 const ID_HEADER: &str = "x-nooksuite-id";
+const NAME_HEADER: &str = "x-nooksuite-name";
+const MEDIA_TYPE_HEADER: &str = "x-nooksuite-media-type";
 const DESTINATION_HEADER: &str = "x-nooksuite-destination";
 
 /// Read a request header as text. Raw-body commands pass their metadata here,
@@ -208,6 +210,26 @@ fn save_document_bytes(request: tauri::ipc::Request<'_>) -> Result<Record, Strin
 
     let mut library = Library::open_or_create(Path::new(&root))?;
     library.save_bytes(&id, bytes)
+}
+
+/// Add bytes that the frontend produced, such as a merged or split PDF, as a
+/// new library document. The name and media type travel in headers.
+#[tauri::command]
+fn import_bytes(request: tauri::ipc::Request<'_>) -> Result<Record, String> {
+    let root = decode_header_value(header_value(&request, ROOT_HEADER)?)?;
+    let name = decode_header_value(header_value(&request, NAME_HEADER)?)?;
+    let media_type = match request.headers().get(MEDIA_TYPE_HEADER) {
+        Some(value) => {
+            Some(decode_header_value(value.to_str().map_err(|_| {
+                "Invalid x-nooksuite-media-type header.".to_string()
+            })?)?)
+        }
+        None => None,
+    };
+    let bytes = raw_body(&request)?;
+
+    let mut library = Library::open_or_create(Path::new(&root))?;
+    library.import_bytes(&name, media_type.as_deref(), bytes)
 }
 
 /// Write rewritten bytes to a path the user picked in the export dialog.
@@ -401,6 +423,7 @@ pub fn run() {
             save_document,
             save_text_document,
             save_document_bytes,
+            import_bytes,
             export_document,
             export_text_document,
             export_bytes,

@@ -5,7 +5,9 @@ import { open } from '@tauri-apps/plugin-dialog';
 
 import { ConfirmDialog } from './ConfirmDialog';
 import { DocumentRow } from './DocumentRow';
+import { PdfMergeDialog } from './PdfMergeDialog';
 import { api, type DocumentRecord, type Draft, type LibrarySnapshot } from './lib/api';
+import { documentFormat } from './lib/documents';
 import { describeError } from './lib/errors';
 import { formatDateTime, formatSize } from './lib/format';
 
@@ -38,7 +40,13 @@ export function LibraryView({
 }: Props) {
   const [dragging, setDragging] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<DocumentRecord | null>(null);
+  const [mergeOpen, setMergeOpen] = useState(false);
+  const [mergeBusy, setMergeBusy] = useState(false);
   const importing = useRef(false);
+
+  const pdfRecords = snapshot.records.filter(
+    (record) => documentFormat(record).preview === 'pdf',
+  );
 
   const importPaths = useCallback(
     async (paths: string[]) => {
@@ -147,6 +155,47 @@ export function LibraryView({
     }
   }
 
+  async function mergePdfs(ids: string[]) {
+    const selected = ids
+      .map((id) => snapshot.records.find((record) => record.id === id))
+      .filter((record): record is DocumentRecord => Boolean(record));
+
+    if (selected.length < 2) return;
+
+    setMergeBusy(true);
+    onBusy(true);
+    onError(null);
+    onNotice(null);
+
+    try {
+      const sources: Uint8Array[] = [];
+      for (const record of selected) {
+        const buffer = await api.readDocumentBytes(snapshot.root, record.id);
+        sources.push(new Uint8Array(buffer));
+      }
+
+      // pdf-lib only loads when a merge actually runs.
+      const { mergePdfBytes } = await import('./lib/pdf-compose');
+      const bytes = await mergePdfBytes(sources);
+      const stamp = new Date().toISOString().slice(0, 10);
+      const created = await api.importBytes(
+        snapshot.root,
+        `Merged ${stamp}.pdf`,
+        'application/pdf',
+        bytes,
+      );
+
+      onSnapshot(await api.openLibrary(snapshot.root));
+      setMergeOpen(false);
+      onNotice(`Merged ${selected.length} PDFs into "${created.name}".`);
+    } catch (cause) {
+      onError(describeError(cause));
+    } finally {
+      setMergeBusy(false);
+      onBusy(false);
+    }
+  }
+
   async function chooseFiles() {
     if (!isTauri()) return;
 
@@ -191,6 +240,18 @@ export function LibraryView({
             disabled={busy}
           >
             Import
+          </button>
+          <button
+            type="button"
+            onClick={() => setMergeOpen(true)}
+            disabled={busy || pdfRecords.length < 2}
+            title={
+              pdfRecords.length < 2
+                ? 'Import at least two PDFs to merge them'
+                : 'Combine PDFs into a new document'
+            }
+          >
+            Merge PDFs
           </button>
           <button
             type="button"
@@ -294,6 +355,15 @@ export function LibraryView({
           confirmLabel="Delete document"
           onCancel={cancelDelete}
           onConfirm={() => void confirmDelete()}
+        />
+      )}
+
+      {mergeOpen && (
+        <PdfMergeDialog
+          records={pdfRecords}
+          busy={mergeBusy}
+          onCancel={() => setMergeOpen(false)}
+          onConfirm={(ids) => void mergePdfs(ids)}
         />
       )}
     </main>

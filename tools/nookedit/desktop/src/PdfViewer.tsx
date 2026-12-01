@@ -21,9 +21,11 @@ import type {
 
 import { PdfAnnotationPanel } from './PdfAnnotationPanel';
 import { PdfFormPanel } from './PdfFormPanel';
+import { PdfSplitDialog } from './PdfSplitDialog';
 import { api, type DocumentRecord } from './lib/api';
 import { describeError } from './lib/errors';
 import { pdfjs } from './lib/pdf';
+import { splitPdfBytes, type PageRange } from './lib/pdf-compose';
 import {
   createHighlightDraft,
   createNoteDraft,
@@ -74,6 +76,8 @@ type Props = {
   onError: (message: string | null) => void;
   onDirtyChange: (dirty: boolean) => void;
   onRecordUpdated: (record: DocumentRecord) => void;
+  onLibraryChanged: () => Promise<void>;
+  onNotice: (message: string) => void;
   ref?: Ref<PdfViewerHandle>;
 };
 
@@ -83,6 +87,8 @@ export function PdfViewer({
   onError,
   onDirtyChange,
   onRecordUpdated,
+  onLibraryChanged,
+  onNotice,
   ref,
 }: Props) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
@@ -118,6 +124,8 @@ export function PdfViewer({
   const [tool, setTool] = useState<AnnotationTool>('select');
   const [showAnnotations, setShowAnnotations] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [splitOpen, setSplitOpen] = useState(false);
+  const [splitBusy, setSplitBusy] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -458,6 +466,43 @@ export function PdfViewer({
     onError,
   ]);
 
+  async function splitPdf(ranges: PageRange[]) {
+    if (!pdf) return;
+
+    setSplitBusy(true);
+    setBusy(true);
+
+    try {
+      const data = await buildBytes();
+      const parts = await splitPdfBytes(data, ranges);
+      const base = record.name.replace(/\.pdf$/i, '');
+
+      for (const part of parts) {
+        const label =
+          part.range.from === part.range.to
+            ? `page ${part.range.from + 1}`
+            : `pages ${part.range.from + 1}-${part.range.to + 1}`;
+        await api.importBytes(
+          root,
+          `${base} - ${label}.pdf`,
+          'application/pdf',
+          part.bytes,
+        );
+      }
+
+      await onLibraryChanged();
+      setSplitOpen(false);
+      onNotice(
+        `Created ${parts.length} new PDF${parts.length === 1 ? '' : 's'}.`,
+      );
+    } catch (cause) {
+      onError(describeError(cause));
+    } finally {
+      setSplitBusy(false);
+      setBusy(false);
+    }
+  }
+
   useImperativeHandle(
     ref,
     () => ({
@@ -671,6 +716,15 @@ export function PdfViewer({
           >
             {mode === 'grid' ? 'Single page' : 'Pages'}
           </button>
+          <button
+            type="button"
+            className="ghost"
+            onClick={() => setSplitOpen(true)}
+            disabled={!pdf || busy}
+            title="Create new PDFs from pages of this document"
+          >
+            Split
+          </button>
           {visibleFields.length > 0 && (
             <button
               type="button"
@@ -880,6 +934,16 @@ export function PdfViewer({
           />
         )}
       </div>
+
+      {splitOpen && (
+        <PdfSplitDialog
+          name={record.name}
+          pageCount={plan.length}
+          busy={splitBusy}
+          onCancel={() => setSplitOpen(false)}
+          onConfirm={(ranges) => void splitPdf(ranges)}
+        />
+      )}
     </div>
   );
 }

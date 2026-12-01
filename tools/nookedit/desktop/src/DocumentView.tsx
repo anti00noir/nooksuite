@@ -6,7 +6,7 @@ import { ask, save as saveFile } from '@tauri-apps/plugin-dialog';
 import { ConfirmDialog } from './ConfirmDialog';
 import { CsvTable } from './CsvTable';
 import { HtmlPreview } from './HtmlPreview';
-import { ImagePreview } from './ImagePreview';
+import { ImagePreview, type ImagePreviewHandle } from './ImagePreview';
 import { MarkdownPreview } from './MarkdownPreview';
 import { PdfViewer, type PdfViewerHandle } from './PdfViewer';
 import { TextEditor } from './TextEditor';
@@ -38,6 +38,7 @@ type Props = {
   record: DocumentRecord;
   onBack: () => void;
   onRecordUpdated: (record: DocumentRecord) => void;
+  onLibraryChanged: () => Promise<void>;
 };
 
 export function DocumentView({
@@ -46,6 +47,7 @@ export function DocumentView({
   record,
   onBack,
   onRecordUpdated,
+  onLibraryChanged,
 }: Props) {
   const format = documentFormat(record);
   const editable = format.editable;
@@ -56,7 +58,9 @@ export function DocumentView({
     format.preview === 'csv';
 
   const pdfRef = useRef<PdfViewerHandle>(null);
+  const imageRef = useRef<ImagePreviewHandle>(null);
   const [pdfDirty, setPdfDirty] = useState(false);
+  const [imageDirty, setImageDirty] = useState(false);
   const [content, setContent] = useState('');
   const [baseline, setBaseline] = useState('');
   const [loading, setLoading] = useState(editable);
@@ -102,7 +106,9 @@ export function DocumentView({
     ? !loading && (content !== baseline || metadataChanged)
     : format.preview === 'pdf'
       ? pdfDirty
-      : false;
+      : format.preview === 'image'
+        ? imageDirty
+        : false;
 
   const draftConflict = draft
     ? draft.baseUpdatedAt !== record.updatedAt || draft.baseSize !== record.size
@@ -561,10 +567,18 @@ export function DocumentView({
     if (busy || loading) return;
 
     try {
+      const transformedImage =
+        format.preview === 'image' && imageRef.current?.isDirty()
+          ? imageRef.current
+          : null;
+      const imageOutput = transformedImage?.output();
+
       const destination = await saveFile({
         title: 'Export document',
-        defaultPath: record.name,
-        filters: exportFilters(format),
+        defaultPath: transformedImage?.outputName() ?? record.name,
+        filters: imageOutput
+          ? [{ name: imageOutput.label, extensions: [imageOutput.extension] }]
+          : exportFilters(format),
       });
 
       if (typeof destination !== 'string') return;
@@ -573,7 +587,10 @@ export function DocumentView({
       setError(null);
       setNotice(null);
 
-      if (format.preview === 'pdf' && pdfRef.current?.isDirty()) {
+      if (transformedImage) {
+        const bytes = await transformedImage.buildBytes();
+        await api.exportDocumentBytes(destination, bytes);
+      } else if (format.preview === 'pdf' && pdfRef.current?.isDirty()) {
         const bytes = await pdfRef.current.buildBytes();
         await api.exportDocumentBytes(destination, bytes);
       } else if (editable) {
@@ -805,9 +822,17 @@ export function DocumentView({
           onError={setError}
           onDirtyChange={setPdfDirty}
           onRecordUpdated={onRecordUpdated}
+          onLibraryChanged={onLibraryChanged}
+          onNotice={setNotice}
         />
       ) : format.preview === 'image' ? (
-        <ImagePreview root={root} record={record} onError={setError} />
+        <ImagePreview
+          ref={imageRef}
+          root={root}
+          record={record}
+          onError={setError}
+          onDirtyChange={setImageDirty}
+        />
       ) : (
         <section className="unsupported">
           <h2>No preview for this file yet</h2>

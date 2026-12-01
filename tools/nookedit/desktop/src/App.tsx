@@ -74,6 +74,16 @@ export default function App() {
     );
   }
 
+  async function refreshLibrary() {
+    if (!snapshot) return;
+
+    try {
+      setSnapshot(await api.openLibrary(snapshot.root));
+    } catch (cause) {
+      setError(describeError(cause));
+    }
+  }
+
   async function openLibrary(path: string) {
     setBusy(true);
     setError(null);
@@ -192,6 +202,7 @@ export default function App() {
             void refreshDrafts();
           }}
           onRecordUpdated={updateRecord}
+          onLibraryChanged={refreshLibrary}
         />
       </Suspense>
     );

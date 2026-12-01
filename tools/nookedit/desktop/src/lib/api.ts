@@ -71,6 +71,19 @@ export const api = {
   openLibrary: (path: string) => invoke<LibrarySnapshot>('open_library', { path }),
   importDocuments: (root: string, paths: string[]) =>
     invoke<ImportOutcome>('import_documents', { root, paths }),
+  importBytes: (
+    root: string,
+    name: string,
+    mediaType: string,
+    bytes: Uint8Array,
+  ) =>
+    invoke<DocumentRecord>('import_bytes', bytes, {
+      headers: {
+        'x-nooksuite-root': encodeURIComponent(root),
+        'x-nooksuite-name': encodeURIComponent(name),
+        'x-nooksuite-media-type': encodeURIComponent(mediaType),
+      },
+    }),
   renameDocument: (root: string, id: string, name: string) =>
     invoke<LibrarySnapshot>('rename_document', { root, id, name }),
   removeDocument: (root: string, id: string) =>
