@@ -4,8 +4,9 @@ Native document app built with Tauri 2, React, and TypeScript. Text and Markdown
 get a CodeMirror editor (with a Markdown preview) that preserves their encoding,
 line endings, and BOM; code and config files get syntax highlighting; HTML gets
 a sandboxed preview; CSV and TSV get a read-only table view. PDFs get a pdf.js
-viewer with page operations, AcroForm filling, and note/highlight annotations,
-and every format can be exported.
+viewer with page operations, AcroForm filling, note/highlight annotations, and
+merge/split tools; images can be rotated and flipped on export; and every format
+can be exported.
 
 The on-disk format is specified in
 [`docs/library-format.md`](../../../docs/library-format.md). The Rust
@@ -24,7 +25,8 @@ fallback used by NookBin.
    Duplicate names get a ` (2)` suffix instead of overwriting.
 3. **Manage** — rename a document in place (its file is renamed too) or delete
    it (its folder is removed). Every change is written through a
-   temp-then-rename of `library.json`.
+   temp-then-rename of `library.json`. **Merge PDFs** combines selected PDFs
+   into a new library document; the originals stay as they are.
 4. **Open and edit** — click a document:
    - `.txt`, `.md`, and other text-like files open in CodeMirror. Markdown has a
      rendered preview. JSON, JavaScript/TypeScript, HTML, CSS, XML, Python, and
@@ -52,13 +54,19 @@ fallback used by NookBin.
      text, checkbox, radio, and dropdown widgets. The Annotations panel lists
      notes and highlights; the Note tool places a comment and the Highlight tool
      marks a dragged area. Save rewrites the PDF; Export writes the edited copy
-     without changing the library.
-   - Images show inline.
+     without changing the library. **Split** creates new library documents from
+     the current pages, either one per page or one range, and leaves the
+     original untouched.
+   - Images show inline with rotate-left, rotate-right, and horizontal/vertical
+     flip controls. Transforms are a preview: Export writes a new file in the
+     original format (or PNG when the canvas cannot encode it) and the library
+     copy stays unchanged.
    - Other formats show metadata and an export button.
 5. **Export** — save a copy anywhere. Text and Markdown export the current
    editor contents with the same encoding and line endings as the document,
    even before saving; PDFs export pending page, form, and annotation edits;
-   images copy their bytes.
+   transformed images export the rotated or flipped result; untouched images
+   copy their bytes.
 6. **Reopen** — the app opens the saved library on launch and shows what is on
    disk, including documents added by another NookSuite tool.
 
@@ -127,6 +135,8 @@ The script also sets `NOOKEDIT_HEADLESS_LIBRARY_ROOT` and
   unknown formats) and the HTML sandbox (CSP injection and fragment wrapping),
 - parses quoted CSV and checks delimiter detection for comma, semicolon, and
   tab files, trailing newlines, and column labels,
+- rotates and flips a generated image through the canvas helpers and checks the
+  output format mapping,
 - imports the PDF fixture and renders page one from the bytes IPC returned,
 - rotates, duplicates, moves, and deletes pages, undoes one change, saves the
   rewritten PDF through the binary IPC path, and reads it back to confirm the
@@ -136,6 +146,8 @@ The script also sets `NOOKEDIT_HEADLESS_LIBRARY_ROOT` and
   confirm the values, rotation, and annotation all survive,
 - adds a note and a highlight, saves them, then rotates and moves the annotated
   page in one save to confirm the annotations and rotation follow the page,
+- splits the PDF fixture into a single page and a two-page part, imports one part
+  through the raw-bytes command, merges both parts, and counts the pages,
 - writes all results to JSON.
 
 ```bash
@@ -159,7 +171,7 @@ npm run spike:headless -- --debug          # force the debug build
 - `../../../crates/nooksuite-library/src/settings.rs` — `settings.json` in the
   app config directory; the host reads the same file.
 - `src-tauri/src/lib.rs` — Tauri commands (`open_library`, `import_documents`,
-  `rename_document`, `remove_document`, `read_document_text`,
+  `import_bytes`, `rename_document`, `remove_document`, `read_document_text`,
   `read_text_document`, `read_text_document_as`, `read_document_bytes`,
   `save_document`, `save_text_document`, `save_document_bytes`,
   `export_document`, `export_text_document`, `export_bytes`, `save_draft`,
@@ -180,9 +192,13 @@ npm run spike:headless -- --debug          # force the debug build
   CSV/TSV table and its delimiter-aware parser.
 - `src/PdfViewer.tsx` — pdf.js canvas viewer, thumbnail page editor, and form
   state; `src/PdfFormPanel.tsx` — page-grouped form controls;
+  `src/PdfSplitDialog.tsx` — split mode and range picker;
+  `src/PdfMergeDialog.tsx` — library PDF picker and ordering;
   `src/lib/pdf-pages.ts` — page-plan reducer and the pdf.js save/extract path;
-  `src/lib/pdf-forms.ts` — field discovery and value diffing;
-  `src/ImagePreview.tsx` — image previews.
+  `src/lib/pdf-compose.ts` — merge/split byte builders (pdf-lib loaded on
+  demand); `src/lib/pdf-forms.ts` — field discovery and value diffing;
+  `src/ImagePreview.tsx` and `src/lib/image.ts` — image preview, rotate/flip,
+  and export encoding.
 - `src/pdf-benchmark.ts` — the P0 pdf.js benchmark, kept for the headless run.
 
 `read_document_bytes` returns `tauri::ipc::Response`, so pdf.js receives an

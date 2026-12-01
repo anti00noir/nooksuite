@@ -158,7 +158,7 @@ NookEdit implements that layout in `crates/nooksuite-library/src/library.rs`:
 
 The crate is shared by the desktop app and the native host, so there is one
 implementation of the format. Tauri commands (`open_library`, `import_documents`,
-`rename_document`, `remove_document`, `read_document_text`,
+`import_bytes`, `rename_document`, `remove_document`, `read_document_text`,
 `read_text_document`, `read_text_document_as`, `read_document_bytes`,
 `save_document`, `save_text_document`, `save_document_bytes`, `export_document`,
 `export_text_document`, `export_bytes`, `save_draft`, `read_draft`,
@@ -169,9 +169,10 @@ on launch.
 
 `read_document_bytes` returns `tauri::ipc::Response`, so large files reach the
 webview as an `ArrayBuffer` instead of a JSON array of numbers.
-`save_document_bytes` and `export_bytes` take the opposite route: the request
-body is the raw file and the library root, document id, or destination travels
-in percent-encoded headers. This keeps PDF saves out of JSON.
+`save_document_bytes`, `import_bytes`, and `export_bytes` take the opposite
+route: the request body is the raw file and the library root, document id, name,
+media type, or destination travels in percent-encoded headers. This keeps PDF
+saves and merged or split output out of JSON.
 
 #### Opening, editing, and page operations (Phases 3 and 5)
 
@@ -222,14 +223,25 @@ than another branch in the viewer.
   notes and highlights. `extractPages()` keeps acroforms and outlines that
   `copyPages` dropped, but it drops field parents and cannot rotate. Export
   writes the same bytes to the chosen destination without changing the library.
+  **Split** creates new library documents from the current page order, either one
+  per page or one range, by copying pages with pdf-lib and importing the result
+  through `import_bytes`. **Merge PDFs** on the library screen concatenates
+  selected PDFs in the chosen order the same way. Both operations leave the
+  originals untouched; because they use pdf-lib page copies, document-level
+  outlines and AcroForm definitions do not carry into the new files.
   pdf-lib is loaded on demand, so it is not part of the viewer's initial chunk.
-- Images render from an object URL.
+- Images render to a canvas from an object URL. Rotate-left, rotate-right, and
+  horizontal/vertical flips are preview-only; **Export** writes a new file in the
+  original format (PNG, JPEG, or WebP) and leaves the library copy unchanged.
+  Formats the canvas cannot encode (GIF, SVG, AVIF, BMP) export as PNG. Transforms
+  are disabled above 40 megapixels to protect the webview's memory.
 - Everything else shows metadata and can still be exported.
 
 Export writes the current editor contents for text and Markdown (so unsaved
 edits are included) with the document's encoding and line endings, the edited
-PDF when page, form, or annotation changes are pending, and copies bytes for
-images and unknown formats. Leaving the editor with unsaved changes asks first.
+PDF when page, form, or annotation changes are pending, a transformed image as a
+new file, and copies bytes for untouched images and unknown formats. Leaving the
+editor with unsaved changes asks first.
 
 While a text document is dirty, the editor autosaves a recovery draft (debounced)
 to `<app config>/drafts/<libraryId>/<documentId>.json`, outside the library.
