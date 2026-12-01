@@ -175,18 +175,26 @@ in percent-encoded headers. This keeps PDF saves out of JSON.
 
 #### Opening, editing, and page operations (Phases 3 and 5)
 
-The renderer picks a mode from the record's media type and extension:
+The renderer picks a format from a registry keyed by extension and media type
+(`src/lib/documents.ts`). Each entry carries a label, preview mode, editability,
+editor language, and export filters, so adding a format is a table row rather
+than another branch in the viewer.
 
 - Text-like files open in CodeMirror 6. Markdown also has a rendered preview
-  (`react-markdown` with GFM). Saving sends the buffer and its encoding and line
-  ending to `save_text_document`; the Rust side writes the file atomically and
-  updates the index. `Ctrl+S` and the Save button share that path. The footer
-  shows the detected encoding and ending, its selects convert on save, and
-  **Reopen with this encoding** re-reads the bytes through
-  `read_text_document_as` when detection guessed wrong. Mixed endings and a
-  missing final newline are reported; a lossy decode blocks the normal save but
-  offers **Save as UTF-8**. A target encoding that cannot represent a character
-  returns an error rather than writing replacement bytes.
+  (`react-markdown` with GFM), and HTML has a sandboxed iframe preview. The
+  iframe uses an empty `sandbox` attribute (no scripts, forms, popups, or
+  same-origin access) and an injected CSP that blocks network requests, so a
+  document cannot run code or load remote assets. Language packages for JSON,
+  JavaScript/TypeScript, HTML, CSS, XML, Python, and Rust are imported on
+  demand, so the editor chunk does not carry every grammar. Saving sends the
+  buffer and its encoding and line ending to `save_text_document`; the Rust side
+  writes the file atomically and updates the index. `Ctrl+S` and the Save button
+  share that path. The footer shows the detected encoding and ending, its
+  selects convert on save, and **Reopen with this encoding** re-reads the bytes
+  through `read_text_document_as` when detection guessed wrong. Mixed endings
+  and a missing final newline are reported; a lossy decode blocks the normal
+  save but offers **Save as UTF-8**. A target encoding that cannot represent a
+  character returns an error rather than writing replacement bytes.
 - PDFs are read as bytes and rendered by pdf.js to a canvas, with page
   navigation, zoom, fit-width, and fit-page. The Pages view shows a lazy
   thumbnail grid where pages can be rotated, reordered, duplicated, deleted,
@@ -235,8 +243,8 @@ the first copy only, even though the rewritten PDF contains both copies. Page
 edits rebuild the document through pdf.js, so catalog features that
 `extractPages()` does not copy can still be lost; flattening is not offered.
 
-The editor, PDF viewer, and Markdown renderer are lazy-loaded; the library
-screen boots without them.
+The editor, PDF viewer, Markdown renderer, and HTML preview are lazy-loaded; the
+library screen boots without them. Editor language packages load per document.
 
 #### Native messaging (Phase 4)
 

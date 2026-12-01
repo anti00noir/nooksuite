@@ -2,7 +2,8 @@
 
 Native document app built with Tauri 2, React, and TypeScript. Text and Markdown
 get a CodeMirror editor (with a Markdown preview) that preserves their encoding,
-line endings, and BOM, PDFs get a pdf.js viewer with page operations, AcroForm
+line endings, and BOM; code and config files get syntax highlighting; HTML gets
+a sandboxed preview. PDFs get a pdf.js viewer with page operations, AcroForm
 filling, and note/highlight annotations, and every format can be exported.
 
 The on-disk format is specified in
@@ -25,7 +26,12 @@ fallback used by NookBin.
    temp-then-rename of `library.json`.
 4. **Open and edit** — click a document:
    - `.txt`, `.md`, and other text-like files open in CodeMirror. Markdown has a
-     rendered preview. `Ctrl+S` saves; the record's size and `updatedAt` follow.
+     rendered preview. JSON, JavaScript/TypeScript, HTML, CSS, XML, Python, and
+     Rust get syntax highlighting from a language package loaded only for that
+     document. HTML also has a sandboxed preview: scripts, forms, popups, and
+     same-origin access are disabled, and a CSP blocks network requests, so a
+     document cannot load remote assets or run code. `Ctrl+S` saves; the
+     record's size and `updatedAt` follow.
      The editor detects UTF-8, UTF-8 with BOM, UTF-16 LE/BE, and Windows-1252,
      keeps the file's LF/CRLF/CR endings and final newline, and writes them back
      on save. The status bar shows the encoding and ending; its selects convert
@@ -109,6 +115,8 @@ The script also sets `NOOKEDIT_HEADLESS_LIBRARY_ROOT` and
   both the encoding and the line endings,
 - writes, reads, lists, and removes a draft through the same commands the
   editor uses,
+- checks the format registry (extension and media-type lookup, text fallback,
+  unknown formats) and the HTML sandbox (CSP injection and fragment wrapping),
 - imports the PDF fixture and renders page one from the bytes IPC returned,
 - rotates, duplicates, moves, and deletes pages, undoes one change, saves the
   rewritten PDF through the binary IPC path, and reads it back to confirm the
@@ -148,13 +156,17 @@ npm run spike:headless -- --debug          # force the debug build
   `read_draft`, `remove_draft`, `list_drafts`, `default_library_path`, settings,
   and the headless entry points).
 - `src/lib/api.ts` — typed wrappers for those commands.
+- `src/lib/documents.ts` — the format registry: extensions, media types,
+  preview mode, editability, editor language, and export filters.
 - `src/lib/text.ts` — encoding and line-ending labels for the status bar.
 - `src/LibraryView.tsx` / `src/DocumentRow.tsx` / `src/SetupView.tsx` — the
   library UI, including the draft-recovery list.
 - `src/DocumentView.tsx` — the open-document shell, save/export, autosaved
   drafts, recovery, and the close guard.
-- `src/TextEditor.tsx` — CodeMirror 6; `src/MarkdownPreview.tsx` — rendered
-  Markdown.
+- `src/TextEditor.tsx` — CodeMirror 6, with per-language packages loaded on
+  demand; `src/MarkdownPreview.tsx` — rendered Markdown;
+  `src/HtmlPreview.tsx` and `src/lib/html.ts` — the sandboxed HTML preview and
+  its CSP injection.
 - `src/PdfViewer.tsx` — pdf.js canvas viewer, thumbnail page editor, and form
   state; `src/PdfFormPanel.tsx` — page-grouped form controls;
   `src/lib/pdf-pages.ts` — page-plan reducer and the pdf.js save/extract path;
@@ -167,8 +179,9 @@ npm run spike:headless -- --debug          # force the debug build
 `export_bytes` send the rewritten PDF as a raw request body, with the library
 root, document id, or destination in percent-encoded headers.
 
-The editor, PDF viewer, and Markdown renderer are lazy-loaded, so the library
-screen does not pay for them on launch.
+The editor, PDF viewer, Markdown renderer, and HTML preview are lazy-loaded, so
+the library screen does not pay for them on launch. Editor language packages
+load only for the document being opened.
 
 Both implementations parse
 `packages/core/tests/fixtures/library-v1.json` in their test suites. If a field
