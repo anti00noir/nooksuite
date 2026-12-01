@@ -531,6 +531,92 @@ export async function runHeadless(config: HeadlessConfig) {
     }
   }
 
+  // Check the format registry and the HTML sandbox without opening a document.
+  // The registry is pure data, so this catches an extension or media type that
+  // would otherwise fall through to the "no preview" branch.
+  try {
+    const { FORMATS, documentFormat } = await import('./lib/documents');
+    const { HTML_PREVIEW_CSP, sandboxHtml } = await import('./lib/html');
+
+    const record = (name: string, mediaType = 'application/octet-stream') => ({
+      id: 'doc_formatcheck',
+      name,
+      mediaType,
+      size: 0,
+      path: 'documents/doc_formatcheck',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+
+    const typescript = documentFormat(record('view.tsx'));
+    const html = documentFormat(record('page.html'));
+    const docx = documentFormat(
+      record(
+        'report.docx',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      ),
+    );
+    const textFallback = documentFormat(record('notes.unknown', 'text/plain'));
+    const headSource = '<html><head><title>t</title></head><body>x</body></html>';
+    const fragmentSource = '<p>hello</p>';
+    const refreshSource =
+      '<head><meta http-equiv="refresh" content="0;url=https://example.com"></head><body>x</body>';
+    const baseSource = '<base href="https://example.com/"><p>x</p>';
+    const headSandbox = sandboxHtml(headSource);
+    const fragmentSandbox = sandboxHtml(fragmentSource);
+    const refreshSandbox = sandboxHtml(refreshSource);
+    const baseSandbox = sandboxHtml(baseSource);
+
+    // A sandboxed srcdoc iframe must not run scripts. postMessage would reach
+    // the parent if the script executed, even without same-origin access.
+    const scriptRan = await new Promise<boolean>((resolve) => {
+      const frame = document.createElement('iframe');
+      frame.setAttribute('sandbox', '');
+      frame.style.display = 'none';
+
+      const onMessage = (event: MessageEvent) => {
+        if (event.data === 'sandbox-ran') resolve(true);
+      };
+      window.addEventListener('message', onMessage);
+
+      frame.srcdoc = sandboxHtml(
+        '<script>parent.postMessage("sandbox-ran", "*")</script>',
+      );
+      document.body.append(frame);
+
+      window.setTimeout(() => {
+        window.removeEventListener('message', onMessage);
+        frame.remove();
+        resolve(false);
+      }, 150);
+    });
+
+    report.formats = {
+      count: FORMATS.length,
+      typescript: typescript.id,
+      typescriptLanguage: typescript.language,
+      typescriptEditable: typescript.editable,
+      htmlPreview: html.preview,
+      docxPreview: docx.preview,
+      textFallback: textFallback.id,
+      csp: HTML_PREVIEW_CSP,
+      sandboxHasCsp: headSandbox.includes(HTML_PREVIEW_CSP),
+      sandboxInjectsHead:
+        headSandbox.indexOf('<meta charset') < headSandbox.indexOf('<title>'),
+      sandboxWrapsFragment:
+        fragmentSandbox.startsWith('<!doctype html>') &&
+        fragmentSandbox.includes('<p>hello</p>'),
+      sandboxStripsRefresh: !refreshSandbox.includes('https://example.com'),
+      sandboxStripsBase: !baseSandbox.toLowerCase().includes('<base'),
+      sandboxCspNavigation:
+        HTML_PREVIEW_CSP.includes("form-action 'none'") &&
+        HTML_PREVIEW_CSP.includes("base-uri 'none'"),
+      sandboxScriptBlocked: !scriptRan,
+    };
+  } catch (error) {
+    report.formatsError = describeError(error);
+  }
+
   report.finishedAt = new Date().toISOString();
   await invoke('save_report', {
     path: config.reportPath,

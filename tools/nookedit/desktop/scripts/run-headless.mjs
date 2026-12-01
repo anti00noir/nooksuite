@@ -169,6 +169,58 @@ if (report.draftsError) {
   console.error(`draft check error: ${report.draftsError}`);
 }
 
+if (report.formats) {
+  const {
+    count,
+    typescript,
+    typescriptLanguage,
+    typescriptEditable,
+    htmlPreview,
+    docxPreview,
+    textFallback,
+    sandboxHasCsp,
+    sandboxInjectsHead,
+    sandboxWrapsFragment,
+    sandboxStripsRefresh,
+    sandboxStripsBase,
+    sandboxCspNavigation,
+    sandboxScriptBlocked,
+  } = report.formats;
+  console.log(
+    `format check: formats=${count} tsx=${typescript}/${typescriptLanguage} ` +
+      `editable=${typescriptEditable} html=${htmlPreview} docx=${docxPreview} ` +
+      `textFallback=${textFallback} sandboxCsp=${sandboxHasCsp} ` +
+      `sandboxHead=${sandboxInjectsHead} sandboxFragment=${sandboxWrapsFragment} ` +
+      `sandboxRefresh=${sandboxStripsRefresh} sandboxBase=${sandboxStripsBase} ` +
+      `sandboxNav=${sandboxCspNavigation} ` +
+      `sandboxScriptBlocked=${sandboxScriptBlocked}`,
+  );
+
+  if (
+    typescript !== 'typescript' ||
+    typescriptLanguage !== 'typescript' ||
+    !typescriptEditable ||
+    htmlPreview !== 'html' ||
+    docxPreview !== 'none' ||
+    textFallback !== 'plaintext' ||
+    !sandboxHasCsp ||
+    !sandboxInjectsHead ||
+    !sandboxWrapsFragment ||
+    !sandboxStripsRefresh ||
+    !sandboxStripsBase ||
+    !sandboxCspNavigation ||
+    !sandboxScriptBlocked
+  ) {
+    process.exitCode = 1;
+    console.error('format check failed');
+  }
+}
+
+if (report.formatsError) {
+  process.exitCode = 1;
+  console.error(`format check error: ${report.formatsError}`);
+}
+
 if (report.pdfViewer) {
   const { name, pages, width, height, byteLength } = report.pdfViewer;
   console.log(
