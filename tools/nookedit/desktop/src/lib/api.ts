@@ -41,6 +41,18 @@ export type TextDocument = {
   lossy: boolean;
 };
 
+export type Draft = {
+  libraryId: string;
+  documentId: string;
+  documentName: string;
+  text: string;
+  encoding: TextEncoding;
+  lineEnding: LineEnding;
+  baseUpdatedAt: string;
+  baseSize: number;
+  savedAt: string;
+};
+
 export type Settings = {
   libraryPath?: string | null;
 };
@@ -122,4 +134,11 @@ export const api = {
         'x-nooksuite-destination': encodeURIComponent(destination),
       },
     }),
+  saveDraft: (draft: Draft) => invoke<void>('save_draft', { draft }),
+  readDraft: (libraryId: string, documentId: string) =>
+    invoke<Draft | null>('read_draft', { libraryId, documentId }),
+  removeDraft: (libraryId: string, documentId: string) =>
+    invoke<void>('remove_draft', { libraryId, documentId }),
+  listDrafts: (libraryId: string) =>
+    invoke<Draft[]>('list_drafts', { libraryId }),
 };

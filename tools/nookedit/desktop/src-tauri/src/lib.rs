@@ -1,3 +1,4 @@
+use nooksuite_library::drafts::{self, Draft};
 use nooksuite_library::library::{ImportOutcome, Library, LibrarySnapshot, Record};
 use nooksuite_library::settings::{self, Settings};
 use nooksuite_library::text::{LineEnding, TextDocument, TextEncoding};
@@ -10,6 +11,12 @@ fn settings_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     app.path()
         .app_config_dir()
         .map(|directory| directory.join(settings::SETTINGS_FILE))
+        .map_err(|error| error.to_string())
+}
+
+fn drafts_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_config_dir()
         .map_err(|error| error.to_string())
 }
 
@@ -99,9 +106,20 @@ fn rename_document(root: String, id: String, name: String) -> Result<LibrarySnap
 }
 
 #[tauri::command]
-fn remove_document(root: String, id: String) -> Result<LibrarySnapshot, String> {
+fn remove_document(
+    app: tauri::AppHandle,
+    root: String,
+    id: String,
+) -> Result<LibrarySnapshot, String> {
     let mut library = Library::open_or_create(Path::new(&root))?;
+    let library_id = library.file().library_id.clone();
     library.remove(&id)?;
+
+    // A removed record must not leave a recoverable draft behind.
+    if let Ok(config) = drafts_dir(&app) {
+        let _ = drafts::remove_draft(&config, &library_id, &id);
+    }
+
     Ok(library.snapshot())
 }
 
@@ -231,6 +249,36 @@ fn export_text_document(
     )
 }
 
+/// Drafts live in the app config directory, outside the library, so a crash
+/// cannot leave partial files beside a record.
+#[tauri::command]
+fn save_draft(app: tauri::AppHandle, draft: Draft) -> Result<(), String> {
+    drafts::save_draft(&drafts_dir(&app)?, &draft)
+}
+
+#[tauri::command]
+fn read_draft(
+    app: tauri::AppHandle,
+    library_id: String,
+    document_id: String,
+) -> Result<Option<Draft>, String> {
+    drafts::read_draft(&drafts_dir(&app)?, &library_id, &document_id)
+}
+
+#[tauri::command]
+fn remove_draft(
+    app: tauri::AppHandle,
+    library_id: String,
+    document_id: String,
+) -> Result<(), String> {
+    drafts::remove_draft(&drafts_dir(&app)?, &library_id, &document_id)
+}
+
+#[tauri::command]
+fn list_drafts(app: tauri::AppHandle, library_id: String) -> Result<Vec<Draft>, String> {
+    drafts::list_drafts(&drafts_dir(&app)?, &library_id)
+}
+
 /// Set NOOKEDIT_HEADLESS_REPORT to run the checks on launch, write the results
 /// to that path, and exit. Used by scripts/run-headless.mjs so the library and
 /// PDF benchmark can run in WebView2 without a human clicking.
@@ -356,6 +404,10 @@ pub fn run() {
             export_document,
             export_text_document,
             export_bytes,
+            save_draft,
+            read_draft,
+            remove_draft,
+            list_drafts,
             headless_config,
             headless_library_check,
             save_report,
