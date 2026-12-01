@@ -79,6 +79,38 @@ export async function runHeadless(config: HeadlessConfig) {
     }
   }
 
+  // Drafts live outside the library. Write, read, list, and remove one through
+  // the same commands the editor uses.
+  try {
+    const libraryId = 'lib_headlesscheck';
+    const documentId = 'doc_headlesscheck';
+    const draft = {
+      libraryId,
+      documentId,
+      documentName: 'headless draft.txt',
+      text: 'draft text\n',
+      encoding: 'windows1252' as const,
+      lineEnding: 'crlf' as const,
+      baseUpdatedAt: '2026-01-01T00:00:00.000Z',
+      baseSize: 10,
+      savedAt: new Date().toISOString(),
+    };
+
+    await api.saveDraft(draft);
+    const read = await api.readDraft(libraryId, documentId);
+    const listed = await api.listDrafts(libraryId);
+    await api.removeDraft(libraryId, documentId);
+    const removed = await api.readDraft(libraryId, documentId);
+
+    report.drafts = {
+      saved: read?.text === draft.text && read.encoding === draft.encoding,
+      listed: listed.some((item) => item.documentId === documentId),
+      removed: removed === null,
+    };
+  } catch (error) {
+    report.draftsError = describeError(error);
+  }
+
   // Import the fixture through the UI's command, read it back as raw bytes,
   // and render page one with the same pdf.js build the viewer uses.
   if (config.pdfPath && config.libraryRoot) {

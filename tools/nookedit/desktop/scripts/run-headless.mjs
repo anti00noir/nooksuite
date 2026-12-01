@@ -154,6 +154,21 @@ if (report.ipc) {
   }
 }
 
+if (report.drafts) {
+  const { saved, listed, removed } = report.drafts;
+  console.log(`draft check: saved=${saved} listed=${listed} removed=${removed}`);
+
+  if (!saved || !listed || !removed) {
+    process.exitCode = 1;
+    console.error('draft check failed');
+  }
+}
+
+if (report.draftsError) {
+  process.exitCode = 1;
+  console.error(`draft check error: ${report.draftsError}`);
+}
+
 if (report.pdfViewer) {
   const { name, pages, width, height, byteLength } = report.pdfViewer;
   console.log(
