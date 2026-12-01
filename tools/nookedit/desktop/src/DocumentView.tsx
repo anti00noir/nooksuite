@@ -4,6 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ask, save as saveFile } from '@tauri-apps/plugin-dialog';
 
 import { ConfirmDialog } from './ConfirmDialog';
+import { HtmlPreview } from './HtmlPreview';
 import { ImagePreview } from './ImagePreview';
 import { MarkdownPreview } from './MarkdownPreview';
 import { PdfViewer, type PdfViewerHandle } from './PdfViewer';
@@ -17,10 +18,8 @@ import {
   type TextEncoding,
 } from './lib/api';
 import {
-  documentKind,
+  documentFormat,
   exportFilters,
-  isTextKind,
-  kindLabel,
   wordCount,
 } from './lib/documents';
 import { describeError } from './lib/errors';
@@ -47,9 +46,11 @@ export function DocumentView({
   onBack,
   onRecordUpdated,
 }: Props) {
-  const kind = documentKind(record);
-  const editable = isTextKind(kind);
-  const canSave = editable || kind === 'pdf';
+  const format = documentFormat(record);
+  const editable = format.editable;
+  const canSave = editable || format.preview === 'pdf';
+  const hasPreview =
+    format.preview === 'markdown' || format.preview === 'html';
 
   const pdfRef = useRef<PdfViewerHandle>(null);
   const [pdfDirty, setPdfDirty] = useState(false);
@@ -83,7 +84,7 @@ export function DocumentView({
 
   const dirty = editable
     ? !loading && (content !== baseline || metadataChanged)
-    : kind === 'pdf'
+    : format.preview === 'pdf'
       ? pdfDirty
       : false;
 
@@ -100,7 +101,6 @@ export function DocumentView({
   const latest = useRef({
     dirty,
     editable,
-    kind,
     content,
     encoding,
     lineEnding,
@@ -111,7 +111,6 @@ export function DocumentView({
     latest.current = {
       dirty,
       editable,
-      kind,
       content,
       encoding,
       lineEnding,
@@ -321,7 +320,7 @@ export function DocumentView({
   const save = useCallback(async () => {
     if (busy) return false;
 
-    if (kind === 'pdf') {
+    if (format.preview === 'pdf') {
       if (!pdfDirty) return false;
 
       setBusy(true);
@@ -391,7 +390,7 @@ export function DocumentView({
     }
   }, [
     busy,
-    kind,
+    format.preview,
     pdfDirty,
     editable,
     loading,
@@ -549,7 +548,7 @@ export function DocumentView({
       const destination = await saveFile({
         title: 'Export document',
         defaultPath: record.name,
-        filters: exportFilters(kind),
+        filters: exportFilters(format),
       });
 
       if (typeof destination !== 'string') return;
@@ -558,7 +557,7 @@ export function DocumentView({
       setError(null);
       setNotice(null);
 
-      if (kind === 'pdf' && pdfRef.current?.isDirty()) {
+      if (format.preview === 'pdf' && pdfRef.current?.isDirty()) {
         const bytes = await pdfRef.current.buildBytes();
         await api.exportDocumentBytes(destination, bytes);
       } else if (editable) {
@@ -594,7 +593,7 @@ export function DocumentView({
             {dirty && <span className="dirty-dot" aria-label="Unsaved changes" />}
           </h1>
           <p className="doc-sub">
-            {kindLabel(kind)}
+            {format.label}
             <span aria-hidden="true"> · </span>
             {formatSize(record.size)}
             <span aria-hidden="true"> · </span>
@@ -603,9 +602,13 @@ export function DocumentView({
         </div>
 
         <div className="doc-header-actions">
-          {kind === 'markdown' && (
+          {hasPreview && (
             <button type="button" onClick={() => setPreview((value) => !value)}>
-              {preview ? 'Write' : 'Preview'}
+              {preview
+                ? format.preview === 'html'
+                  ? 'Source'
+                  : 'Write'
+                : 'Preview'}
             </button>
           )}
           {canSave && (
@@ -666,16 +669,21 @@ export function DocumentView({
               <TextEditor
                 key={`${record.id}:${editorKey}`}
                 value={content}
-                markdown={kind === 'markdown'}
+                language={format.language}
                 visible={!preview}
                 onChange={onContentChange}
                 onSave={() => void save()}
               />
             </div>
 
-            {preview && (
+            {preview && format.preview === 'markdown' && (
               <div className="preview-pane">
                 <MarkdownPreview source={content} />
+              </div>
+            )}
+            {preview && format.preview === 'html' && (
+              <div className="preview-pane preview-html">
+                <HtmlPreview source={content} />
               </div>
             )}
 
@@ -774,7 +782,7 @@ export function DocumentView({
             </footer>
           </>
         )
-      ) : kind === 'pdf' ? (
+      ) : format.preview === 'pdf' ? (
         <PdfViewer
           ref={pdfRef}
           root={root}
@@ -783,7 +791,7 @@ export function DocumentView({
           onDirtyChange={setPdfDirty}
           onRecordUpdated={onRecordUpdated}
         />
-      ) : kind === 'image' ? (
+      ) : format.preview === 'image' ? (
         <ImagePreview root={root} record={record} onError={setError} />
       ) : (
         <section className="unsupported">

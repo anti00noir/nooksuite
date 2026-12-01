@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { basicSetup } from 'codemirror';
-import { markdown } from '@codemirror/lang-markdown';
 import { indentWithTab } from '@codemirror/commands';
-import { EditorState } from '@codemirror/state';
+import { EditorState, type Extension } from '@codemirror/state';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { EditorView, keymap } from '@codemirror/view';
+
+import type { EditorLanguage } from './lib/documents';
 
 const editorTheme = EditorView.theme(
   {
@@ -36,15 +37,47 @@ const editorTheme = EditorView.theme(
   { dark: true },
 );
 
+// Language packages are loaded only for the document being opened, so the
+// editor does not carry every grammar in its initial chunk.
+async function languageExtension(language: EditorLanguage): Promise<Extension> {
+  switch (language) {
+    case 'markdown':
+      return (await import('@codemirror/lang-markdown')).markdown();
+    case 'json':
+      return (await import('@codemirror/lang-json')).json();
+    case 'javascript':
+      return (await import('@codemirror/lang-javascript')).javascript({
+        jsx: true,
+      });
+    case 'typescript':
+      return (await import('@codemirror/lang-javascript')).javascript({
+        jsx: true,
+        typescript: true,
+      });
+    case 'html':
+      return (await import('@codemirror/lang-html')).html();
+    case 'css':
+      return (await import('@codemirror/lang-css')).css();
+    case 'xml':
+      return (await import('@codemirror/lang-xml')).xml();
+    case 'python':
+      return (await import('@codemirror/lang-python')).python();
+    case 'rust':
+      return (await import('@codemirror/lang-rust')).rust();
+    default:
+      return [];
+  }
+}
+
 type Props = {
   value: string;
-  markdown: boolean;
+  language: EditorLanguage;
   visible: boolean;
   onChange: (value: string) => void;
   onSave: () => void;
 };
 
-export function TextEditor({ value, markdown: isMarkdown, visible, onChange, onSave }: Props) {
+export function TextEditor({ value, language, visible, onChange, onSave }: Props) {
   const parentRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChange);
@@ -57,45 +90,55 @@ export function TextEditor({ value, markdown: isMarkdown, visible, onChange, onS
     const parent = parentRef.current;
     if (!parent) return;
 
-    const view = new EditorView({
-      state: EditorState.create({
-        doc: value,
-        extensions: [
-          basicSetup,
-          EditorView.lineWrapping,
-          oneDark,
-          editorTheme,
-          isMarkdown ? markdown() : [],
-          EditorState.tabSize.of(2),
-          keymap.of([
-            {
-              key: 'Mod-s',
-              preventDefault: true,
-              run: () => {
-                onSaveRef.current();
-                return true;
+    let cancelled = false;
+    let view: EditorView | null = null;
+
+    void languageExtension(language).then((extension) => {
+      if (cancelled) return;
+
+      view = new EditorView({
+        state: EditorState.create({
+          doc: value,
+          extensions: [
+            basicSetup,
+            EditorView.lineWrapping,
+            oneDark,
+            editorTheme,
+            extension,
+            EditorState.tabSize.of(2),
+            keymap.of([
+              {
+                key: 'Mod-s',
+                preventDefault: true,
+                run: () => {
+                  onSaveRef.current();
+                  return true;
+                },
               },
-            },
-            indentWithTab,
-          ]),
-          EditorView.updateListener.of((update) => {
-            if (update.docChanged) onChangeRef.current(update.state.doc.toString());
-          }),
-        ],
-      }),
-      parent,
+              indentWithTab,
+            ]),
+            EditorView.updateListener.of((update) => {
+              if (update.docChanged) {
+                onChangeRef.current(update.state.doc.toString());
+              }
+            }),
+          ],
+        }),
+        parent,
+      });
+
+      viewRef.current = view;
     });
 
-    viewRef.current = view;
-
     return () => {
-      view.destroy();
+      cancelled = true;
+      view?.destroy();
       viewRef.current = null;
     };
     // The editor is keyed by document id by its parent, so it is created once
     // per document. The language is the only extension that can change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isMarkdown]);
+  }, [language]);
 
   useEffect(() => {
     if (visible) viewRef.current?.requestMeasure();

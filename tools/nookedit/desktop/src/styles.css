@@ -463,6 +463,19 @@ button.back {
   background: #0d0f11;
 }
 
+.preview-pane.preview-html {
+  display: flex;
+  padding: 0;
+}
+
+.html-preview {
+  flex: 1;
+  width: 100%;
+  border: 0;
+  background: #fff;
+  color: #111;
+}
+
 .doc-footer {
   display: flex;
   flex-wrap: wrap;
