@@ -5,8 +5,8 @@ get a CodeMirror editor (with a Markdown preview) that preserves their encoding,
 line endings, and BOM; code and config files get syntax highlighting; HTML gets
 a sandboxed preview; CSV and TSV get a read-only table view. PDFs get a pdf.js
 viewer with page operations, AcroForm filling, note/highlight annotations, and
-merge/split tools; images can be rotated and flipped on export; and every format
-can be exported.
+merge/split tools; images can be rotated and flipped on export; DOCX, ODT, and
+XLSX get read-only previews; and every format can be exported.
 
 The on-disk format is specified in
 [`docs/library-format.md`](../../../docs/library-format.md). The Rust
@@ -61,12 +61,20 @@ fallback used by NookBin.
      flip controls. Transforms are a preview: Export writes a new file in the
      original format (or PNG when the canvas cannot encode it) and the library
      copy stays unchanged.
+   - DOCX, ODT, and XLSX open in a read-only preview. DOCX is converted to HTML
+     by Mammoth (embedded images become data URLs); ODT keeps headings,
+     paragraphs, lists, tables, and raster images; XLSX renders a sheet table
+     with tabs, shared strings, dates, and merged cells. All three are sanitized
+     and drawn in the same empty-sandbox iframe as HTML, so a document cannot
+     run scripts or load remote content. Spreadsheets stop at 500 rows, 40
+     columns, and 50 sheets. Office editing is not supported; Export copies the
+     original bytes.
    - Other formats show metadata and an export button.
 5. **Export** — save a copy anywhere. Text and Markdown export the current
    editor contents with the same encoding and line endings as the document,
    even before saving; PDFs export pending page, form, and annotation edits;
-   transformed images export the rotated or flipped result; untouched images
-   copy their bytes.
+   transformed images export the rotated or flipped result; untouched images,
+   office documents, and unknown formats copy their bytes.
 6. **Reopen** — the app opens the saved library on launch and shows what is on
    disk, including documents added by another NookSuite tool.
 
@@ -104,8 +112,8 @@ npm install                 # from the repo root
 npm run dev:web             # browser-only frontend (Vite)
 npm run tauri dev           # real Tauri window (needs Rust + MSVC)
 npm run tauri build         # release build, embeds dist into the exe
-npm run spike:fixture       # regenerate the 100-page and form fixtures
-npm run spike:headless      # benchmark + library + IPC + PDF checks, writes JSON
+npm run spike:fixture       # regenerate the PDF and office fixtures
+npm run spike:headless      # benchmark, library, IPC, format, and office checks
 ```
 
 `predev:web` and `prebuild` regenerate the PDF fixtures automatically.
@@ -148,6 +156,9 @@ The script also sets `NOOKEDIT_HEADLESS_LIBRARY_ROOT` and
   page in one save to confirm the annotations and rotation follow the page,
 - splits the PDF fixture into a single page and a two-page part, imports one part
   through the raw-bytes command, merges both parts, and counts the pages,
+- renders generated DOCX, ODT, and XLSX fixtures and checks the text, lists,
+  tables, shared strings, dates, booleans, merged cells, and sheet tabs, then
+  confirms an archive that expands past the budget is rejected,
 - writes all results to JSON.
 
 ```bash
@@ -199,12 +210,17 @@ npm run spike:headless -- --debug          # force the debug build
   demand); `src/lib/pdf-forms.ts` — field discovery and value diffing;
   `src/ImagePreview.tsx` and `src/lib/image.ts` — image preview, rotate/flip,
   and export encoding.
+- `src/OfficePreview.tsx` — read-only office shell with sheet tabs;
+  `src/lib/office.ts` — DOCX/ODT conversion, the decompression budget, HTML
+  sanitizing, and shared preview styling; `src/lib/spreadsheet.ts` — the XLSX
+  zip/OOXML reader and capped sheet table.
 - `src/pdf-benchmark.ts` — the P0 pdf.js benchmark, kept for the headless run.
 
 `read_document_bytes` returns `tauri::ipc::Response`, so pdf.js receives an
-`ArrayBuffer` rather than a JSON number array. `save_document_bytes` and
-`export_bytes` send the rewritten PDF as a raw request body, with the library
-root, document id, or destination in percent-encoded headers.
+`ArrayBuffer` rather than a JSON number array. `save_document_bytes`,
+`import_bytes`, and `export_bytes` send raw bytes as the request body, with the
+library root, document id, name, media type, or destination in percent-encoded
+headers.
 
 The editor, PDF viewer, Markdown renderer, and HTML preview are lazy-loaded, so
 the library screen does not pay for them on launch. Editor language packages

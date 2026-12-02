@@ -235,13 +235,25 @@ than another branch in the viewer.
   original format (PNG, JPEG, or WebP) and leaves the library copy unchanged.
   Formats the canvas cannot encode (GIF, SVG, AVIF, BMP) export as PNG. Transforms
   are disabled above 40 megapixels to protect the webview's memory.
+- DOCX, ODT, and XLSX get read-only previews; office editing is deliberately not
+  supported. DOCX is converted to HTML by Mammoth, which follows the document's
+  style map and inlines embedded images as data URLs. ODT is read from
+  `content.xml` by a namespace-aware walker that keeps headings, paragraphs,
+  lists, tables, and raster images. XLSX is read with fflate and a small OOXML
+  parser that resolves workbook relationships, shared strings, date number
+  formats, and merged cells, then renders a capped sheet table with one tab per
+  sheet. Every result is sanitized (scripts, frames, forms, SVG, event handlers,
+  and non-data URLs are removed) and rendered in the same empty-sandbox iframe
+  as HTML. Archives are refused above 25 MB on disk or 64 MB decompressed, and
+  spreadsheets stop at 500 rows, 40 columns, and 50 sheets. The parsers are
+  imported on demand, so the boot chunk stays unchanged.
 - Everything else shows metadata and can still be exported.
 
 Export writes the current editor contents for text and Markdown (so unsaved
 edits are included) with the document's encoding and line endings, the edited
 PDF when page, form, or annotation changes are pending, a transformed image as a
-new file, and copies bytes for untouched images and unknown formats. Leaving the
-editor with unsaved changes asks first.
+new file, and copies bytes for untouched images, office documents, and unknown
+formats. Leaving the editor with unsaved changes asks first.
 
 While a text document is dirty, the editor autosaves a recovery draft (debounced)
 to `<app config>/drafts/<libraryId>/<documentId>.json`, outside the library.
