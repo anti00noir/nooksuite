@@ -177,6 +177,11 @@ if (report.formats) {
     typescriptEditable,
     htmlPreview,
     docxPreview,
+    docxOffice,
+    odtPreview,
+    odtOffice,
+    xlsxPreview,
+    xlsxOffice,
     textFallback,
     sandboxHasCsp,
     sandboxInjectsHead,
@@ -188,7 +193,9 @@ if (report.formats) {
   } = report.formats;
   console.log(
     `format check: formats=${count} tsx=${typescript}/${typescriptLanguage} ` +
-      `editable=${typescriptEditable} html=${htmlPreview} docx=${docxPreview} ` +
+      `editable=${typescriptEditable} html=${htmlPreview} ` +
+      `docx=${docxPreview}/${docxOffice} odt=${odtPreview}/${odtOffice} ` +
+      `xlsx=${xlsxPreview}/${xlsxOffice} ` +
       `textFallback=${textFallback} sandboxCsp=${sandboxHasCsp} ` +
       `sandboxHead=${sandboxInjectsHead} sandboxFragment=${sandboxWrapsFragment} ` +
       `sandboxRefresh=${sandboxStripsRefresh} sandboxBase=${sandboxStripsBase} ` +
@@ -201,7 +208,12 @@ if (report.formats) {
     typescriptLanguage !== 'typescript' ||
     !typescriptEditable ||
     htmlPreview !== 'html' ||
-    docxPreview !== 'none' ||
+    docxPreview !== 'office' ||
+    docxOffice !== 'docx' ||
+    odtPreview !== 'office' ||
+    odtOffice !== 'odt' ||
+    xlsxPreview !== 'office' ||
+    xlsxOffice !== 'xlsx' ||
     textFallback !== 'plaintext' ||
     !sandboxHasCsp ||
     !sandboxInjectsHead ||
@@ -304,6 +316,68 @@ if (report.images) {
 if (report.imagesError) {
   process.exitCode = 1;
   console.error(`image check error: ${report.imagesError}`);
+}
+
+if (report.office) {
+  const {
+    docxHasText,
+    docxHasTable,
+    docxWarnings,
+    odtHasText,
+    odtHasList,
+    odtHasTable,
+    odtWarnings,
+    sheetCount,
+    sheetNames,
+    rows,
+    columns,
+    sharedString,
+    inlineString,
+    boolean,
+    date,
+    merged,
+    secondSheet,
+    truncated,
+    zipBombRejected,
+    xlsxWarnings,
+  } = report.office;
+  console.log(
+    `office check: docx=${docxHasText}/${docxHasTable}/${docxWarnings} ` +
+      `odt=${odtHasText}/${odtHasList}/${odtHasTable}/${odtWarnings} ` +
+      `sheets=${sheetCount} names=${sheetNames.join(',')} ` +
+      `rows=${rows} columns=${columns} shared=${sharedString} ` +
+      `inline=${inlineString} bool=${boolean} date=${date} ` +
+      `merged=${merged} second=${secondSheet} truncated=${truncated} ` +
+      `zipBomb=${zipBombRejected} xlsxWarnings=${xlsxWarnings}`,
+  );
+
+  if (
+    !docxHasText ||
+    !docxHasTable ||
+    !odtHasText ||
+    !odtHasList ||
+    !odtHasTable ||
+    sheetCount !== 2 ||
+    sheetNames.join(',') !== 'Data,Notes' ||
+    rows !== 4 ||
+    columns !== 3 ||
+    !sharedString ||
+    !inlineString ||
+    !boolean ||
+    !date ||
+    !merged ||
+    !secondSheet ||
+    truncated ||
+    !zipBombRejected
+  ) {
+    process.exitCode = 1;
+    console.error('office check failed');
+  }
+}
+
+if (report.officeError) {
+  process.exitCode = 1;
+  console.error(`office check error: ${report.officeError}`);
 }
 
 if (report.pdfViewer) {

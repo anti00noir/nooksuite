@@ -613,6 +613,8 @@ export async function runHeadless(config: HeadlessConfig) {
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       ),
     );
+    const odt = documentFormat(record('notes.odt'));
+    const xlsx = documentFormat(record('book.xlsx'));
     const textFallback = documentFormat(record('notes.unknown', 'text/plain'));
     const headSource = '<html><head><title>t</title></head><body>x</body></html>';
     const fragmentSource = '<p>hello</p>';
@@ -655,6 +657,11 @@ export async function runHeadless(config: HeadlessConfig) {
       typescriptEditable: typescript.editable,
       htmlPreview: html.preview,
       docxPreview: docx.preview,
+      docxOffice: docx.office,
+      odtPreview: odt.preview,
+      odtOffice: odt.office,
+      xlsxPreview: xlsx.preview,
+      xlsxOffice: xlsx.office,
       textFallback: textFallback.id,
       csp: HTML_PREVIEW_CSP,
       sandboxHasCsp: headSandbox.includes(HTML_PREVIEW_CSP),
@@ -765,6 +772,69 @@ export async function runHeadless(config: HeadlessConfig) {
     };
   } catch (error) {
     report.imagesError = describeError(error);
+  }
+
+  // Render the generated DOCX, ODT, and XLSX fixtures with the same lazy
+  // parsers the preview uses. The fixtures are plain zip containers served from
+  // the app bundle, so this checks extraction, XML walking, and HTML escaping.
+  try {
+    const {
+      MAX_OFFICE_UNCOMPRESSED_BYTES,
+      readOfficeZip,
+      renderOfficeHtml,
+    } = await import('./lib/office');
+    const { renderSpreadsheet } = await import('./lib/spreadsheet');
+    const { zipSync } = await import('fflate');
+
+    const load = async (name: string) => {
+      const response = await fetch(`/fixtures/${name}`);
+      if (!response.ok) throw new Error(`Could not load ${name}.`);
+      return new Uint8Array(await response.arrayBuffer());
+    };
+
+    const docx = await renderOfficeHtml('docx', await load('office-sample.docx'));
+    const odt = await renderOfficeHtml('odt', await load('office-sample.odt'));
+    const xlsx = await renderSpreadsheet(await load('office-sample.xlsx'));
+
+    // A tiny zip that expands past the budget must be refused before Mammoth or
+    // the sheet reader sees it.
+    let zipBombRejected = false;
+    try {
+      const bomb = zipSync({
+        'content.xml': new Uint8Array(MAX_OFFICE_UNCOMPRESSED_BYTES + 1),
+      });
+      await readOfficeZip(bomb, 'test archive');
+    } catch (error) {
+      zipBombRejected = describeError(error).includes('preview limit');
+    }
+
+    const sheet = xlsx.sheets[0];
+    const sheetHtml = sheet?.html ?? '';
+
+    report.office = {
+      docxHasText: docx.html.includes('Hello from a DOCX file.'),
+      docxHasTable: docx.html.includes('<table'),
+      docxWarnings: docx.warnings.length,
+      odtHasText: odt.html.includes('Hello from an ODT file.'),
+      odtHasList: odt.html.includes('<li>'),
+      odtHasTable: odt.html.includes('<table>'),
+      odtWarnings: odt.warnings.length,
+      sheetCount: xlsx.sheets.length,
+      sheetNames: xlsx.sheets.map((view) => view.name),
+      rows: sheet?.rowCount ?? 0,
+      columns: sheet?.columnCount ?? 0,
+      sharedString: sheetHtml.includes('Alpha'),
+      inlineString: sheetHtml.includes('Inline'),
+      boolean: sheetHtml.includes('TRUE'),
+      date: sheetHtml.includes('2024-01-15'),
+      merged: sheetHtml.includes('colspan="3"'),
+      secondSheet: xlsx.sheets[1]?.html.includes('Second sheet') ?? false,
+      truncated: sheet?.truncated ?? false,
+      zipBombRejected,
+      xlsxWarnings: xlsx.warnings.length,
+    };
+  } catch (error) {
+    report.officeError = describeError(error);
   }
 
   report.finishedAt = new Date().toISOString();
