@@ -1,4 +1,5 @@
 import type { DocumentRecord } from './api';
+import type { OfficeKind } from './office';
 
 export type PreviewKind =
   | 'markdown'
@@ -7,6 +8,7 @@ export type PreviewKind =
   | 'pdf'
   | 'image'
   | 'csv'
+  | 'office'
   | 'none';
 
 export type EditorLanguage =
@@ -29,6 +31,7 @@ export type DocumentFormat = {
   preview: PreviewKind;
   editable: boolean;
   language: EditorLanguage;
+  office?: OfficeKind;
 };
 
 function textFormat(
@@ -166,6 +169,40 @@ export const FORMATS: readonly DocumentFormat[] = [
     language: null,
   },
   {
+    id: 'docx',
+    label: 'Word document',
+    extensions: ['docx'],
+    mediaTypes: [
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    ],
+    preview: 'office',
+    editable: false,
+    language: null,
+    office: 'docx',
+  },
+  {
+    id: 'odt',
+    label: 'OpenDocument text',
+    extensions: ['odt'],
+    mediaTypes: ['application/vnd.oasis.opendocument.text'],
+    preview: 'office',
+    editable: false,
+    language: null,
+    office: 'odt',
+  },
+  {
+    id: 'xlsx',
+    label: 'Excel workbook',
+    extensions: ['xlsx'],
+    mediaTypes: [
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ],
+    preview: 'office',
+    editable: false,
+    language: null,
+    office: 'xlsx',
+  },
+  {
     id: 'image',
     label: 'Image',
     extensions: [
@@ -266,6 +303,8 @@ export function exportFilters(
         { name: 'TSV', extensions: ['tsv'] },
         { name: 'Plain text', extensions: ['txt'] },
       ];
+    case 'office':
+      return [{ name: format.label, extensions: [...format.extensions] }];
     case 'image':
       return [
         {

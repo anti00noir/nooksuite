@@ -476,6 +476,68 @@ button.back {
   color: #111;
 }
 
+.office-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.office-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.office-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.office-title {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.office-note {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.office-tab {
+  padding: 4px 12px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.office-tab:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.office-tab.active {
+  border-color: var(--border);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+}
+
+.office-notice {
+  margin: 0;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--border);
+  background: rgba(255, 207, 138, 0.08);
+  color: #ffcf8a;
+  font-size: 12px;
+}
+
 .doc-footer {
   display: flex;
   flex-wrap: wrap;

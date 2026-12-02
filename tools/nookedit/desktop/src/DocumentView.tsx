@@ -8,6 +8,7 @@ import { CsvTable } from './CsvTable';
 import { HtmlPreview } from './HtmlPreview';
 import { ImagePreview, type ImagePreviewHandle } from './ImagePreview';
 import { MarkdownPreview } from './MarkdownPreview';
+import { OfficePreview } from './OfficePreview';
 import { PdfViewer, type PdfViewerHandle } from './PdfViewer';
 import { TextEditor } from './TextEditor';
 import {
@@ -832,6 +833,13 @@ export function DocumentView({
           record={record}
           onError={setError}
           onDirtyChange={setImageDirty}
+        />
+      ) : format.preview === 'office' ? (
+        <OfficePreview
+          root={root}
+          record={record}
+          kind={format.office ?? 'docx'}
+          onError={setError}
         />
       ) : (
         <section className="unsupported">
