@@ -6,6 +6,8 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DocumentRow } from './DocumentRow';
 import { PdfMergeDialog } from './PdfMergeDialog';
+import { Alert, Button, EmptyState, Toast } from './ui';
+import { FolderIcon, ImportIcon, MergeIcon } from './ui/icons';
 import { api, type DocumentRecord, type Draft, type LibrarySnapshot } from './lib/api';
 import { documentFormat } from './lib/documents';
 import { describeError } from './lib/errors';
@@ -233,16 +235,16 @@ export function LibraryView({
           </p>
         </div>
         <div className="topbar-actions">
-          <button
-            type="button"
-            className="primary"
+          <Button
+            variant="primary"
+            icon={<ImportIcon />}
             onClick={() => void chooseFiles()}
             disabled={busy}
           >
             Import
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            icon={<MergeIcon />}
             onClick={() => setMergeOpen(true)}
             disabled={busy || pdfRecords.length < 2}
             title={
@@ -252,14 +254,15 @@ export function LibraryView({
             }
           >
             Merge PDFs
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="ghost"
+            icon={<FolderIcon />}
             onClick={() => void changeLibrary()}
             disabled={busy}
           >
             Change library
-          </button>
+          </Button>
         </div>
       </header>
 
@@ -273,11 +276,11 @@ export function LibraryView({
       </div>
 
       {error && (
-        <p className="status error" role="alert">
+        <Alert tone="danger" onDismiss={() => onError(null)}>
           {error}
-        </p>
+        </Alert>
       )}
-      {notice && <p className="status notice">{notice}</p>}
+      <Toast message={notice} onDismiss={() => onNotice(null)} />
 
       {drafts.length > 0 && (
         <section className="draft-recovery" aria-label="Unsaved drafts">
@@ -314,18 +317,21 @@ export function LibraryView({
       )}
 
       {snapshot.records.length === 0 ? (
-        <section className="empty">
-          <h2>No documents yet</h2>
-          <p>Import a file or drop one anywhere in this window.</p>
-          <button
-            type="button"
-            className="primary"
-            onClick={() => void chooseFiles()}
-            disabled={busy}
-          >
-            Import documents
-          </button>
-        </section>
+        <EmptyState
+          icon={<ImportIcon />}
+          title="No documents yet"
+          body="Import a file or drop one anywhere in this window."
+          action={
+            <Button
+              variant="primary"
+              icon={<ImportIcon />}
+              onClick={() => void chooseFiles()}
+              disabled={busy}
+            >
+              Import documents
+            </Button>
+          }
+        />
       ) : (
         <ul className="doc-list">
           {snapshot.records.map((record) => (

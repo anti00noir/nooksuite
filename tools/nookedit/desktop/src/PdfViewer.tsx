@@ -22,6 +22,26 @@ import type {
 import { PdfAnnotationPanel } from './PdfAnnotationPanel';
 import { PdfFormPanel } from './PdfFormPanel';
 import { PdfSplitDialog } from './PdfSplitDialog';
+import {
+  Button,
+  IconButton,
+  SegmentedControl,
+  Toolbar,
+  ToolbarGroup,
+} from './ui';
+import {
+  AnnotateIcon,
+  BackIcon,
+  ChevronRightIcon,
+  FormIcon,
+  GridIcon,
+  RevertIcon,
+  SinglePageIcon,
+  SplitIcon,
+  UndoIcon,
+  ZoomInIcon,
+  ZoomOutIcon,
+} from './ui/icons';
 import { api, type DocumentRecord } from './lib/api';
 import { describeError } from './lib/errors';
 import { pdfjs } from './lib/pdf';
@@ -641,19 +661,16 @@ export function PdfViewer({
 
   return (
     <div className="pdf-viewer">
-      <div className="pdf-toolbar">
-        <div className="pdf-group">
+      <Toolbar className="pdf-toolbar" label="PDF controls">
+        <ToolbarGroup>
           {mode === 'single' ? (
             <>
-              <button
-                type="button"
-                className="ghost"
+              <IconButton
+                label="Previous page"
+                icon={<BackIcon />}
                 onClick={() => goTo(pageNumber - 1)}
                 disabled={pageNumber <= 1}
-                aria-label="Previous page"
-              >
-                ‹
-              </button>
+              />
               <form
                 className="page-jump"
                 onSubmit={(event) => {
@@ -671,74 +688,75 @@ export function PdfViewer({
                 />
                 <span>of {pageCount || pdf?.numPages || '…'}</span>
               </form>
-              <button
-                type="button"
-                className="ghost"
+              <IconButton
+                label="Next page"
+                icon={<ChevronRightIcon />}
                 onClick={() => goTo(pageNumber + 1)}
                 disabled={pageCount === 0 || pageNumber >= pageCount}
-                aria-label="Next page"
-              >
-                ›
-              </button>
+              />
             </>
           ) : (
             <span className="pdf-page-count">
               {pageCount} {pageCount === 1 ? 'page' : 'pages'}
             </span>
           )}
-        </div>
+        </ToolbarGroup>
 
-        <div className="pdf-group">
-          <button
-            type="button"
-            className="ghost"
+        <ToolbarGroup>
+          <Button
+            variant="ghost"
+            icon={<UndoIcon />}
             onClick={undo}
             disabled={planState.history.length === 0 || busy}
             title="Undo the last page change"
           >
             Undo
-          </button>
-          <button
-            type="button"
-            className="ghost"
+          </Button>
+          <Button
+            variant="ghost"
+            icon={<RevertIcon />}
             onClick={revert}
             disabled={!dirty || busy}
             title="Discard unsaved page, form, and annotation changes"
           >
             Revert
-          </button>
-          <button
-            type="button"
-            className="ghost"
-            onClick={() => setMode(mode === 'single' ? 'grid' : 'single')}
-            aria-pressed={mode === 'grid'}
-            disabled={!pdf}
-          >
-            {mode === 'grid' ? 'Single page' : 'Pages'}
-          </button>
-          <button
-            type="button"
-            className="ghost"
+          </Button>
+
+          <SegmentedControl<'single' | 'grid'>
+            label="Page view"
+            value={mode}
+            options={[
+              { value: 'single', label: 'Single', icon: <SinglePageIcon /> },
+              { value: 'grid', label: 'Pages', icon: <GridIcon /> },
+            ]}
+            onChange={setMode}
+          />
+
+          <Button
+            variant="ghost"
+            icon={<SplitIcon />}
             onClick={() => setSplitOpen(true)}
             disabled={!pdf || busy}
             title="Create new PDFs from pages of this document"
           >
             Split
-          </button>
+          </Button>
+
           {visibleFields.length > 0 && (
-            <button
-              type="button"
-              className="ghost"
+            <Button
+              variant="ghost"
+              icon={<FormIcon />}
               onClick={() => setShowForm((value) => !value)}
               aria-pressed={showForm}
               title="Show the fillable form fields"
             >
               {showForm ? 'Hide form' : `Form (${visibleFields.length})`}
-            </button>
+            </Button>
           )}
-          <button
-            type="button"
-            className="ghost"
+
+          <Button
+            variant="ghost"
+            icon={<AnnotateIcon />}
             onClick={() => {
               setShowAnnotations((value) => !value);
               setTool('select');
@@ -752,47 +770,39 @@ export function PdfViewer({
               : displayAnnotations.length > 0
                 ? `Annotate (${displayAnnotations.length})`
                 : 'Annotate'}
-          </button>
+          </Button>
 
           {mode === 'single' && (
             <>
-              <button
-                type="button"
-                className="ghost"
+              <IconButton
+                label="Zoom out"
+                icon={<ZoomOutIcon />}
                 onClick={() => zoomBy(1 / 1.2)}
-                aria-label="Zoom out"
-              >
-                −
-              </button>
+              />
               <span className="pdf-zoom">{Math.round(scale * 100)}%</span>
-              <button
-                type="button"
-                className="ghost"
+              <IconButton
+                label="Zoom in"
+                icon={<ZoomInIcon />}
                 onClick={() => zoomBy(1.2)}
-                aria-label="Zoom in"
-              >
-                +
-              </button>
-              <button
-                type="button"
-                className="ghost"
+              />
+              <Button
+                variant="ghost"
                 onClick={() => setFit('width')}
                 aria-pressed={fit === 'width'}
               >
                 Fit width
-              </button>
-              <button
-                type="button"
-                className="ghost"
+              </Button>
+              <Button
+                variant="ghost"
                 onClick={() => setFit('page')}
                 aria-pressed={fit === 'page'}
               >
                 Fit page
-              </button>
+              </Button>
             </>
           )}
-        </div>
-      </div>
+        </ToolbarGroup>
+      </Toolbar>
 
       <div className="pdf-body">
         <div

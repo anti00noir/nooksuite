@@ -12,12 +12,12 @@ const editorTheme = EditorView.theme(
     '&': {
       height: '100%',
       backgroundColor: 'transparent',
-      color: '#eceef0',
+      color: 'var(--text)',
     },
     '&.cm-focused': { outline: 'none' },
     '.cm-scroller': {
       overflow: 'auto',
-      fontFamily: '"Cascadia Mono", Consolas, monospace',
+      fontFamily: 'var(--font-mono)',
       lineHeight: '1.65',
     },
     '.cm-content': { padding: '20px 0' },
@@ -25,14 +25,14 @@ const editorTheme = EditorView.theme(
     '.cm-gutters': {
       border: 'none',
       backgroundColor: 'transparent',
-      color: '#5c646c',
+      color: 'var(--text-faint)',
     },
     '.cm-activeLine': { backgroundColor: 'rgba(255, 255, 255, 0.03)' },
     '.cm-activeLineGutter': { backgroundColor: 'transparent' },
     '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': {
-      backgroundColor: 'rgba(124, 196, 255, 0.22)',
+      backgroundColor: 'var(--accent-soft)',
     },
-    '.cm-cursor': { borderLeftColor: '#7cc4ff' },
+    '.cm-cursor': { borderLeftColor: 'var(--accent)' },
   },
   { dark: true },
 );

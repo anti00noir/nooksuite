@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 
 import { HtmlPreview } from './HtmlPreview';
+import { Alert, EmptyState, LoadingState, Toolbar, ToolbarGroup } from './ui';
+import { FileIcon } from './ui/icons';
 import { api, type DocumentRecord } from './lib/api';
 import { describeError } from './lib/errors';
 import {
@@ -81,18 +83,16 @@ export function OfficePreview({ root, record, kind, onError }: Props) {
   }, [root, record.id, record.name, kind, onError]);
 
   if (loading) {
-    return <p className="doc-loading">Reading {record.name}…</p>;
+    return <LoadingState label={`Reading ${record.name}`} />;
   }
 
   if (!sheet && html === null) {
     return (
-      <section className="unsupported">
-        <h2>Preview unavailable</h2>
-        <p>
-          {record.name} could not be rendered. Export a copy to open it in
-          another app.
-        </p>
-      </section>
+      <EmptyState
+        icon={<FileIcon />}
+        title="Preview unavailable"
+        body={`${record.name} could not be rendered. Export a copy to open it in another app.`}
+      />
     );
   }
 
@@ -102,22 +102,26 @@ export function OfficePreview({ root, record, kind, onError }: Props) {
 
   return (
     <div className="office-view">
-      <div className="office-toolbar">
+      <Toolbar className="office-toolbar" label="Office preview">
         {sheet && sheet.sheets.length > 1 ? (
-          <div className="office-tabs" role="tablist" aria-label="Sheets">
-            {sheet.sheets.map((view, index) => (
-              <button
-                key={`${view.name}-${index}`}
-                type="button"
-                role="tab"
-                aria-selected={index === active}
-                className={index === active ? 'office-tab active' : 'office-tab'}
-                onClick={() => setActive(index)}
-              >
-                {view.name}
-              </button>
-            ))}
-          </div>
+          <ToolbarGroup>
+            <div className="office-tabs" role="tablist" aria-label="Sheets">
+              {sheet.sheets.map((view, index) => (
+                <button
+                  key={`${view.name}-${index}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={index === active}
+                  className={
+                    index === active ? 'office-tab active' : 'office-tab'
+                  }
+                  onClick={() => setActive(index)}
+                >
+                  {view.name}
+                </button>
+              ))}
+            </div>
+          </ToolbarGroup>
         ) : sheet ? (
           <span className="office-title">{sheet.sheets[0]?.name}</span>
         ) : null}
@@ -125,17 +129,17 @@ export function OfficePreview({ root, record, kind, onError }: Props) {
         <span className="office-note">
           Read-only preview. Export copies the original file.
         </span>
-      </div>
+      </Toolbar>
 
       {(truncated || warnings.length > 0) && (
-        <p className="office-notice">
+        <Alert tone="warning">
           {truncated &&
             `Showing the first ${MAX_ROWS} rows and ${MAX_COLUMNS} columns. `}
           {warnings.slice(0, 2).join(' ')}
           {warnings.length > 2
             ? ` (${warnings.length - 2} more warnings.)`
             : ''}
-        </p>
+        </Alert>
       )}
 
       <HtmlPreview source={officePreviewHtml(body, kind === 'xlsx')} />

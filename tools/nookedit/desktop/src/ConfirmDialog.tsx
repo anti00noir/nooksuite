@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
+
+import { Button } from './ui';
 
 type Props = {
   busy: boolean;
@@ -46,17 +48,12 @@ export function ConfirmDialog({
         <h2 id="confirm-title">{title}</h2>
         <p>{body}</p>
         <div className="dialog-actions">
-          <button ref={cancelRef} type="button" onClick={onCancel} disabled={busy}>
+          <Button ref={cancelRef} onClick={onCancel} disabled={busy}>
             Cancel
-          </button>
-          <button
-            type="button"
-            className="danger"
-            onClick={onConfirm}
-            disabled={busy}
-          >
+          </Button>
+          <Button variant="danger" onClick={onConfirm} disabled={busy}>
             {busy ? 'Working…' : confirmLabel}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

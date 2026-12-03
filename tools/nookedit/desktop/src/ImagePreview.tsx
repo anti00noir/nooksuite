@@ -7,6 +7,14 @@ import {
   type Ref,
 } from 'react';
 
+import { Alert, Button, LoadingState, Toolbar, ToolbarGroup } from './ui';
+import {
+  FlipHorizontalIcon,
+  FlipVerticalIcon,
+  ResetIcon,
+  RotateLeftIcon,
+  RotateRightIcon,
+} from './ui/icons';
 import { api, type DocumentRecord } from './lib/api';
 import { describeError } from './lib/errors';
 import {
@@ -162,76 +170,74 @@ export function ImagePreview({
 
   return (
     <div className="image-view">
-      <div className="image-toolbar">
-        <button
-          type="button"
-          className="ghost"
-          onClick={() => rotate(-90)}
-          disabled={!image || tooLarge}
-          title="Rotate left"
-        >
-          ↺ Rotate left
-        </button>
-        <button
-          type="button"
-          className="ghost"
-          onClick={() => rotate(90)}
-          disabled={!image || tooLarge}
-          title="Rotate right"
-        >
-          ↻ Rotate right
-        </button>
-        <button
-          type="button"
-          className="ghost"
-          onClick={() =>
-            setTransform((current) => ({ ...current, flipX: !current.flipX }))
-          }
-          disabled={!image || tooLarge}
-          aria-pressed={transform.flipX}
-          title="Flip horizontally"
-        >
-          ⇋ Flip horizontal
-        </button>
-        <button
-          type="button"
-          className="ghost"
-          onClick={() =>
-            setTransform((current) => ({ ...current, flipY: !current.flipY }))
-          }
-          disabled={!image || tooLarge}
-          aria-pressed={transform.flipY}
-          title="Flip vertically"
-        >
-          ⇅ Flip vertical
-        </button>
-        <button
-          type="button"
-          className="ghost"
-          onClick={() => setTransform(IDENTITY)}
-          disabled={!dirty}
-        >
-          Reset
-        </button>
+      <Toolbar className="image-toolbar" label="Image transforms">
+        <ToolbarGroup>
+          <Button
+            variant="ghost"
+            icon={<RotateLeftIcon />}
+            onClick={() => rotate(-90)}
+            disabled={!image || tooLarge}
+          >
+            Rotate left
+          </Button>
+          <Button
+            variant="ghost"
+            icon={<RotateRightIcon />}
+            onClick={() => rotate(90)}
+            disabled={!image || tooLarge}
+          >
+            Rotate right
+          </Button>
+          <Button
+            variant="ghost"
+            icon={<FlipHorizontalIcon />}
+            onClick={() =>
+              setTransform((current) => ({ ...current, flipX: !current.flipX }))
+            }
+            disabled={!image || tooLarge}
+            aria-pressed={transform.flipX}
+          >
+            Flip horizontal
+          </Button>
+          <Button
+            variant="ghost"
+            icon={<FlipVerticalIcon />}
+            onClick={() =>
+              setTransform((current) => ({ ...current, flipY: !current.flipY }))
+            }
+            disabled={!image || tooLarge}
+            aria-pressed={transform.flipY}
+          >
+            Flip vertical
+          </Button>
+          <Button
+            variant="ghost"
+            icon={<ResetIcon />}
+            onClick={() => setTransform(IDENTITY)}
+            disabled={!dirty}
+          >
+            Reset
+          </Button>
+        </ToolbarGroup>
 
         <span className="image-note">
           {dirty
             ? `Export saves a ${output.label} copy; the original stays unchanged.`
             : 'Rotate or flip, then Export to save a copy.'}
         </span>
-      </div>
+      </Toolbar>
 
       {tooLarge && (
-        <p className="image-notice">
+        <Alert tone="warning">
           This image is {Math.round(pixels / 1_000_000)} megapixels; transforms
           are disabled above {MAX_EDIT_PIXELS / 1_000_000} megapixels to protect
           memory. You can still export the original.
-        </p>
+        </Alert>
       )}
 
       <div className="image-stage">
         {loading ? (
-          <p className="doc-loading">Loading image…</p>
+          <LoadingState label="Loading image" compact />
         ) : image ? (
           <canvas ref={canvasRef} aria-label={record.name} />
         ) : null}

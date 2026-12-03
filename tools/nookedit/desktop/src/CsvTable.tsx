@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 
+import { Alert, Toolbar, ToolbarGroup } from './ui';
 import {
   DELIMITERS,
   columnLabel,
@@ -45,44 +46,50 @@ export function CsvTable({ text }: Props) {
 
   return (
     <section className="csv-view">
-      <div className="csv-toolbar">
-        <span>
-          {parsed.rowCount} {parsed.rowCount === 1 ? 'row' : 'rows'}
-        </span>
-        <span>
-          {parsed.columnCount}{' '}
-          {parsed.columnCount === 1 ? 'column' : 'columns'}
-        </span>
+      <Toolbar className="csv-toolbar" label="CSV table">
+        <ToolbarGroup>
+          <span>
+            {parsed.rowCount} {parsed.rowCount === 1 ? 'row' : 'rows'}
+          </span>
+          <span>
+            {parsed.columnCount}{' '}
+            {parsed.columnCount === 1 ? 'column' : 'columns'}
+          </span>
+        </ToolbarGroup>
 
-        <label className="csv-field">
-          Delimiter
-          <select
-            value={choice}
-            onChange={(event) =>
-              setChoice(event.target.value as Delimiter | 'auto')
-            }
-          >
-            <option value="auto">Auto ({delimiterLabel(parsed.delimiter)})</option>
-            {DELIMITERS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
+        <ToolbarGroup>
+          <label className="csv-field">
+            Delimiter
+            <select
+              value={choice}
+              onChange={(event) =>
+                setChoice(event.target.value as Delimiter | 'auto')
+              }
+            >
+              <option value="auto">
+                Auto ({delimiterLabel(parsed.delimiter)})
               </option>
-            ))}
-          </select>
-        </label>
+              {DELIMITERS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </ToolbarGroup>
 
         <span className="csv-note">Read-only. Switch to Raw to edit.</span>
-      </div>
+      </Toolbar>
 
       {(truncatedRows || truncatedColumns) && (
-        <p className="csv-notice">
+        <Alert tone="warning">
           Showing {rows.length.toLocaleString()} of{' '}
           {parsed.rowCount.toLocaleString()} rows
           {truncatedColumns
             ? ` and ${columns} of ${parsed.columnCount} columns`
             : ''}
           . Use Raw to see the rest.
-        </p>
+        </Alert>
       )}
 
       {empty ? (

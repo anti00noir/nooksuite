@@ -13,6 +13,7 @@ import {
   type LibrarySnapshot,
 } from './lib/api';
 import { describeError } from './lib/errors';
+import { AppLoading } from './ui';
 
 // The editor, PDF viewer, and Markdown renderer are only needed once a
 // document is open. Keeping them out of the boot chunk keeps the library
@@ -174,7 +175,7 @@ export default function App() {
   }
 
   if (phase === 'loading') {
-    return <main className="app-loading">Opening library…</main>;
+    return <AppLoading label="Opening library" />;
   }
 
   if (phase === 'setup' || !snapshot) {
@@ -192,7 +193,7 @@ export default function App() {
 
   if (openRecord) {
     return (
-      <Suspense fallback={<main className="app-loading">Opening document…</main>}>
+      <Suspense fallback={<AppLoading label="Opening document" />}>
         <DocumentView
           root={snapshot.root}
           libraryId={snapshot.libraryId}

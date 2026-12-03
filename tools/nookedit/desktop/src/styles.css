@@ -628,42 +628,6 @@ button.ui-icon-button {
   font-size: 12px;
 }
 
-.status {
-  margin: 12px 28px 0;
-  padding: 8px 12px;
-  border-radius: var(--radius-sm);
-  font-size: 13px;
-}
-
-.status.error {
-  border: 1px solid var(--danger-border);
-  background: var(--danger-soft);
-  color: var(--danger-text);
-}
-
-.status.notice {
-  border: 1px solid var(--success-border);
-  background: var(--success-soft);
-  color: var(--success-text);
-}
-
-.empty {
-  max-width: 420px;
-  margin: 72px auto;
-  text-align: center;
-  color: var(--muted);
-}
-
-.empty h2 {
-  margin: 0 0 6px;
-  color: var(--text);
-  font-size: 18px;
-}
-
-.empty p {
-  margin: 0 0 18px;
-}
-
 .doc-list {
   display: flex;
   flex-direction: column;
@@ -852,14 +816,6 @@ button.back {
   vertical-align: middle;
 }
 
-.doc-loading {
-  display: grid;
-  flex: 1;
-  place-items: center;
-  margin: 0;
-  color: var(--muted);
-}
-
 .editor-pane {
   flex: 1;
   min-height: 0;
@@ -946,15 +902,6 @@ button.back {
   border-color: var(--border);
   background: rgba(255, 255, 255, 0.1);
   color: var(--text);
-}
-
-.office-notice {
-  margin: 0;
-  padding: 8px 20px;
-  border-bottom: 1px solid var(--border);
-  background: var(--warning-soft);
-  color: var(--warning);
-  font-size: 12px;
 }
 
 .doc-footer {
@@ -1097,24 +1044,6 @@ button.back {
   cursor: pointer;
 }
 
-.unsupported {
-  max-width: 460px;
-  margin: 72px auto;
-  padding: 0 24px;
-  text-align: center;
-  color: var(--muted);
-}
-
-.unsupported h2 {
-  margin: 0 0 8px;
-  color: var(--text);
-  font-size: 18px;
-}
-
-.unsupported p {
-  margin: 0 0 18px;
-}
-
 /* CSV / TSV */
 
 .csv-view {
@@ -1154,15 +1083,6 @@ button.back {
 
 .csv-note {
   margin-left: auto;
-}
-
-.csv-notice {
-  margin: 0;
-  padding: 8px 20px;
-  border-bottom: 1px solid var(--border);
-  background: var(--warning-soft);
-  color: var(--warning);
-  font-size: 12px;
 }
 
 .csv-empty {
@@ -1482,12 +1402,6 @@ button.back {
   padding: 8px 20px;
   border-bottom: 1px solid var(--border);
   background: var(--panel);
-}
-
-.pdf-group {
-  display: flex;
-  align-items: center;
-  gap: 6px;
 }
 
 .pdf-toolbar button[aria-pressed='true'] {
@@ -1884,15 +1798,6 @@ button.back {
 .image-note {
   margin-left: auto;
   color: var(--muted);
-  font-size: 12px;
-}
-
-.image-notice {
-  margin: 0;
-  padding: 8px 20px;
-  border-bottom: 1px solid var(--border);
-  background: var(--warning-soft);
-  color: var(--warning);
   font-size: 12px;
 }
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
+import { Button } from './ui';
 import type { DocumentRecord } from './lib/api';
 import { badgeFor, formatDate, formatSize } from './lib/format';
 
@@ -63,12 +64,12 @@ export function DocumentRow({ record, busy, onOpen, onDelete, onRename }: Props)
             aria-label={`New name for ${record.name}`}
             disabled={busy}
           />
-          <button type="submit" className="primary" disabled={busy}>
+          <Button type="submit" variant="primary" disabled={busy}>
             Save
-          </button>
-          <button type="button" className="ghost" onClick={cancelEditing} disabled={busy}>
+          </Button>
+          <Button variant="ghost" onClick={cancelEditing} disabled={busy}>
             Cancel
-          </button>
+          </Button>
         </form>
       </li>
     );
@@ -98,17 +99,17 @@ export function DocumentRow({ record, busy, onOpen, onDelete, onRename }: Props)
       </button>
 
       <div className="doc-actions">
-        <button type="button" className="ghost" onClick={startEditing} disabled={busy}>
+        <Button variant="ghost" onClick={startEditing} disabled={busy}>
           Rename
-        </button>
-        <button
-          type="button"
-          className="ghost danger"
+        </Button>
+        <Button
+          variant="ghost"
+          className="danger"
           onClick={() => onDelete(record)}
           disabled={busy}
         >
           Delete
-        </button>
+        </Button>
       </div>
     </li>
   );

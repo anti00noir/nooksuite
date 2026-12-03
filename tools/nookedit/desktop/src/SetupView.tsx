@@ -1,3 +1,6 @@
+import { Alert, Button } from './ui';
+import { FolderIcon } from './ui/icons';
+
 type Props = {
   available: boolean;
   busy: boolean;
@@ -32,28 +35,23 @@ export function SetupView({
         )}
 
         <div className="setup-actions">
-          <button
-            type="button"
-            className="primary"
+          <Button
+            variant="primary"
+            icon={<FolderIcon />}
             onClick={onChoose}
             disabled={!available || busy}
           >
             {busy ? 'Opening…' : 'Choose folder…'}
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
             onClick={onUseDefault}
             disabled={!available || busy || !defaultPath}
           >
             Use default location
-          </button>
+          </Button>
         </div>
 
-        {error && (
-          <p className="status error" role="alert">
-            {error}
-          </p>
-        )}
+        {error && <Alert tone="danger">{error}</Alert>}
 
         {!available && (
           <p className="setup-note">

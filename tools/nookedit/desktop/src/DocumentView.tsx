@@ -5,12 +5,33 @@ import { ask, save as saveFile } from '@tauri-apps/plugin-dialog';
 
 import { ConfirmDialog } from './ConfirmDialog';
 import { CsvTable } from './CsvTable';
+import { DocumentShell } from './DocumentShell';
 import { HtmlPreview } from './HtmlPreview';
 import { ImagePreview, type ImagePreviewHandle } from './ImagePreview';
 import { MarkdownPreview } from './MarkdownPreview';
 import { OfficePreview } from './OfficePreview';
 import { PdfViewer, type PdfViewerHandle } from './PdfViewer';
 import { TextEditor } from './TextEditor';
+import {
+  Alert,
+  Button,
+  EmptyState,
+  LoadingState,
+  Menu,
+  SegmentedControl,
+  StatusBar,
+  Toast,
+  type MenuItem,
+} from './ui';
+import {
+  ExportIcon,
+  EyeIcon,
+  FileIcon,
+  GridIcon,
+  MoreIcon,
+  RenameIcon,
+  SaveIcon,
+} from './ui/icons';
 import {
   api,
   type DocumentRecord,
@@ -86,19 +107,6 @@ export function DocumentView({
     size: number;
   } | null>(null);
   const saving = useRef(false);
-
-  const previewLabel =
-    format.preview === 'csv'
-      ? preview
-        ? 'Raw'
-        : 'Table'
-      : format.preview === 'html'
-        ? preview
-          ? 'Source'
-          : 'Preview'
-        : preview
-          ? 'Write'
-          : 'Preview';
 
   const metadataChanged =
     encoding !== detectedEncoding || lineEnding !== savedLineEnding;
@@ -614,275 +622,306 @@ export function DocumentView({
     }
   }
 
-  return (
-    <main className="document">
-      <header className="doc-header">
-        <button type="button" className="ghost back" onClick={requestBack}>
-          ← Library
-        </button>
+  const menuItems: MenuItem[] = [];
 
-        <div className="doc-heading">
-          <h1 title={record.name}>
-            {record.name}
-            {dirty && <span className="dirty-dot" aria-label="Unsaved changes" />}
-          </h1>
-          <p className="doc-sub">
+  if (editable) {
+    menuItems.push({
+      label:
+        encoding === detectedEncoding
+          ? 'Reopen from disk'
+          : `Reopen as ${ENCODING_LABELS[encoding]}`,
+      onSelect: requestReopen,
+      disabled: busy || loading,
+    });
+  }
+
+  if (lossy) {
+    menuItems.push({
+      label: 'Save as UTF-8',
+      onSelect: () => void saveAsUtf8(),
+      disabled: busy || loading,
+    });
+  }
+
+  const textFooter =
+    editable && !loading && !loadError ? (
+      <StatusBar>
+        <span>{wordCount(content)} words</span>
+        <span>{content.length} characters</span>
+        <span className={dirty ? 'dirty' : undefined}>
+          {dirty ? 'Unsaved changes' : 'Saved'}
+        </span>
+
+        <span className="footer-meta">
+          {ENCODING_LABELS[encoding]} · {LINE_ENDING_LABELS[lineEnding]}
+        </span>
+
+        <label className="footer-field">
+          Encoding
+          <select
+            value={encoding}
+            onChange={(event) =>
+              setEncoding(event.target.value as TextEncoding)
+            }
+            disabled={busy}
+          >
+            {ENCODING_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="footer-field">
+          Line endings
+          <select
+            value={lineEnding}
+            onChange={(event) =>
+              setLineEnding(event.target.value as LineEnding)
+            }
+            disabled={busy}
+          >
+            {LINE_ENDING_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {content.length > 0 && !content.endsWith('\n') && (
+          <span className="footer-note">No final newline</span>
+        )}
+        {record.size > 5 * 1024 * 1024 && (
+          <span className="footer-warning">
+            Large file ({formatSize(record.size)}); editing may be slow.
+          </span>
+        )}
+        {mixedLineEndings && (
+          <span className="footer-warning">
+            Mixed line endings; saving uses {LINE_ENDING_LABELS[lineEnding]}.
+          </span>
+        )}
+        {conflict && (
+          <span className="footer-warning">
+            This file changed on disk after the draft; saving overwrites it.
+          </span>
+        )}
+        {lossy && (
+          <span className="footer-warning">
+            Some bytes could not be decoded. Reopen with the correct encoding
+            before saving.
+          </span>
+        )}
+      </StatusBar>
+    ) : undefined;
+
+  return (
+    <>
+      <DocumentShell
+        title={record.name}
+        subtitle={
+          <>
             {format.label}
             <span aria-hidden="true"> · </span>
             {formatSize(record.size)}
             <span aria-hidden="true"> · </span>
             Updated {formatDate(record.updatedAt)}
-          </p>
-        </div>
-
-        <div className="doc-header-actions">
-          {hasPreview && (
-            <button type="button" onClick={() => setPreview((value) => !value)}>
-              {previewLabel}
-            </button>
-          )}
-          {canSave && (
-            <button
-              type="button"
-              className="primary"
-              onClick={() => void save()}
-              disabled={!dirty || busy || lossy}
-            >
-              {busy ? 'Saving…' : 'Save'}
-            </button>
-          )}
-          <button type="button" onClick={() => void exportDocument()} disabled={busy || loading}>
-            Export
-          </button>
-        </div>
-      </header>
-
-      {error && (
-        <p className="status error" role="alert">
-          {error}
-        </p>
-      )}
-      {notice && <p className="status notice">{notice}</p>}
-
-      {editable ? (
-        loading ? (
-          <div className="doc-loading">Loading document…</div>
-        ) : loadError ? (
-          <div className="doc-loading">{loadError}</div>
-        ) : (
-          <>
-            {draft && (
-              <div className="draft-banner" role="status">
-                <div className="draft-copy">
-                  <strong>
-                    Unsaved changes from {formatDateTime(draft.savedAt)} are
-                    available.
-                  </strong>
-                  <span>
-                    {draftConflict
-                      ? ' The file changed on disk after this draft; saving will overwrite it.'
-                      : ' Restore them or discard the draft.'}
-                  </span>
-                </div>
-                <div className="draft-actions">
-                  <button type="button" className="primary" onClick={restoreDraft}>
-                    Restore draft
-                  </button>
-                  <button type="button" onClick={() => void discardDraft()}>
-                    Discard draft
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <div className={preview ? 'editor-pane is-hidden' : 'editor-pane'}>
-              <TextEditor
-                key={`${record.id}:${editorKey}`}
-                value={content}
-                language={format.language}
-                visible={!preview}
-                onChange={onContentChange}
-                onSave={() => void save()}
-              />
-            </div>
-
-            {preview && format.preview === 'markdown' && (
-              <div className="preview-pane">
-                <MarkdownPreview source={content} />
-              </div>
-            )}
-            {preview && format.preview === 'html' && (
-              <div className="preview-pane preview-html">
-                <HtmlPreview source={content} />
-              </div>
-            )}
-            {preview && format.preview === 'csv' && (
-              <CsvTable text={content} />
-            )}
-
-            <footer className="doc-footer">
-              <span>{wordCount(content)} words</span>
-              <span>{content.length} characters</span>
-              <span className={dirty ? 'dirty' : undefined}>
-                {dirty ? 'Unsaved changes' : 'Saved'}
-              </span>
-
-              <span className="footer-meta">
-                {ENCODING_LABELS[encoding]} · {LINE_ENDING_LABELS[lineEnding]}
-              </span>
-
-              <label className="footer-field">
-                Encoding
-                <select
-                  value={encoding}
-                  onChange={(event) =>
-                    setEncoding(event.target.value as TextEncoding)
-                  }
-                  disabled={busy}
-                >
-                  {ENCODING_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="footer-field">
-                Line endings
-                <select
-                  value={lineEnding}
-                  onChange={(event) =>
-                    setLineEnding(event.target.value as LineEnding)
-                  }
-                  disabled={busy}
-                >
-                  {LINE_ENDING_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              {encoding !== detectedEncoding && (
-                <button
-                  type="button"
-                  className="footer-action"
-                  onClick={requestReopen}
-                  disabled={busy}
-                >
-                  Reopen with this encoding
-                </button>
-              )}
-
-              {content.length > 0 && !content.endsWith('\n') && (
-                <span className="footer-note">No final newline</span>
-              )}
-              {record.size > 5 * 1024 * 1024 && (
-                <span className="footer-warning">
-                  Large file ({formatSize(record.size)}); editing may be slow.
-                </span>
-              )}
-              {mixedLineEndings && (
-                <span className="footer-warning">
-                  Mixed line endings; saving uses{' '}
-                  {LINE_ENDING_LABELS[lineEnding]}.
-                </span>
-              )}
-              {conflict && (
-                <span className="footer-warning">
-                  This file changed on disk after the draft; saving overwrites
-                  it.
-                </span>
-              )}
-              {lossy && (
-                <>
-                  <span className="footer-warning">
-                    Some bytes could not be decoded. Reopen with the correct
-                    encoding before saving.
-                  </span>
-                  <button
-                    type="button"
-                    className="footer-action"
-                    onClick={() => void saveAsUtf8()}
-                    disabled={busy}
-                  >
-                    Save as UTF-8
-                  </button>
-                </>
-              )}
-            </footer>
           </>
-        )
-      ) : format.preview === 'pdf' ? (
-        <PdfViewer
-          ref={pdfRef}
-          root={root}
-          record={record}
-          onError={setError}
-          onDirtyChange={setPdfDirty}
-          onRecordUpdated={onRecordUpdated}
-          onLibraryChanged={onLibraryChanged}
-          onNotice={setNotice}
-        />
-      ) : format.preview === 'image' ? (
-        <ImagePreview
-          ref={imageRef}
-          root={root}
-          record={record}
-          onError={setError}
-          onDirtyChange={setImageDirty}
-        />
-      ) : format.preview === 'office' ? (
-        <OfficePreview
-          root={root}
-          record={record}
-          kind={format.office ?? 'docx'}
-          onError={setError}
-        />
-      ) : (
-        <section className="unsupported">
-          <h2>No preview for this file yet</h2>
-          <p>
-            {record.name} is stored in the library. Editing and preview for this
-            format are not implemented; you can still export a copy.
-          </p>
-          <button type="button" className="primary" onClick={() => void exportDocument()}>
-            Export a copy
-          </button>
-        </section>
-      )}
+        }
+        dirty={dirty}
+        onBack={requestBack}
+        error={error}
+        onDismissError={() => setError(null)}
+        footer={textFooter}
+        actions={
+          <>
+            {hasPreview ? (
+              format.preview === 'csv' ? (
+                <SegmentedControl<'table' | 'raw'>
+                  label="CSV view"
+                  value={preview ? 'table' : 'raw'}
+                  options={[
+                    { value: 'table', label: 'Table', icon: <GridIcon /> },
+                    { value: 'raw', label: 'Raw', icon: <RenameIcon /> },
+                  ]}
+                  onChange={(value) => setPreview(value === 'table')}
+                />
+              ) : (
+                <SegmentedControl<'write' | 'preview'>
+                  label="Document view"
+                  value={preview ? 'preview' : 'write'}
+                  options={[
+                    {
+                      value: 'write',
+                      label: format.preview === 'html' ? 'Source' : 'Write',
+                      icon: <RenameIcon />,
+                    },
+                    { value: 'preview', label: 'Preview', icon: <EyeIcon /> },
+                  ]}
+                  onChange={(value) => setPreview(value === 'preview')}
+                />
+              )
+            ) : null}
 
-      {confirmDiscard && (
-        <ConfirmDialog
-          busy={false}
-          title="Discard changes?"
-          body={`"${record.name}" has unsaved changes. Leaving the editor discards them.`}
-          confirmLabel="Discard changes"
-          onCancel={() => setConfirmDiscard(false)}
-          onConfirm={() => {
-            setConfirmDiscard(false);
-            if (editable) {
-              void api.removeDraft(libraryId, record.id).catch(() => {
-                // A leftover draft is harmless; the next open discards it.
-              });
+            {canSave && (
+              <Button
+                variant="primary"
+                icon={<SaveIcon />}
+                onClick={() => void save()}
+                disabled={!dirty || busy || lossy}
+              >
+                {busy ? 'Saving…' : 'Save'}
+              </Button>
+            )}
+
+            <Button
+              icon={<ExportIcon />}
+              onClick={() => void exportDocument()}
+              disabled={busy || loading}
+            >
+              Export
+            </Button>
+
+            {menuItems.length > 0 && (
+              <Menu label="More" icon={<MoreIcon />} items={menuItems} />
+            )}
+          </>
+        }
+      >
+        {editable ? (
+          loading ? (
+            <LoadingState label="Loading document" />
+          ) : loadError ? (
+            <Alert tone="danger">{loadError}</Alert>
+          ) : (
+            <>
+              {draft && (
+                <div className="draft-banner" role="status">
+                  <div className="draft-copy">
+                    <strong>
+                      Unsaved changes from {formatDateTime(draft.savedAt)} are
+                      available.
+                    </strong>
+                    <span>
+                      {draftConflict
+                        ? ' The file changed on disk after this draft; saving will overwrite it.'
+                        : ' Restore them or discard the draft.'}
+                    </span>
+                  </div>
+                  <div className="draft-actions">
+                    <Button variant="primary" onClick={restoreDraft}>
+                      Restore draft
+                    </Button>
+                    <Button onClick={() => void discardDraft()}>
+                      Discard draft
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              <div className={preview ? 'editor-pane is-hidden' : 'editor-pane'}>
+                <TextEditor
+                  key={`${record.id}:${editorKey}`}
+                  value={content}
+                  language={format.language}
+                  visible={!preview}
+                  onChange={onContentChange}
+                  onSave={() => void save()}
+                />
+              </div>
+
+              {preview && format.preview === 'markdown' && (
+                <div className="preview-pane">
+                  <MarkdownPreview source={content} />
+                </div>
+              )}
+              {preview && format.preview === 'html' && (
+                <div className="preview-pane preview-html">
+                  <HtmlPreview source={content} />
+                </div>
+              )}
+              {preview && format.preview === 'csv' && (
+                <CsvTable text={content} />
+              )}
+            </>
+          )
+        ) : format.preview === 'pdf' ? (
+          <PdfViewer
+            ref={pdfRef}
+            root={root}
+            record={record}
+            onError={setError}
+            onDirtyChange={setPdfDirty}
+            onRecordUpdated={onRecordUpdated}
+            onLibraryChanged={onLibraryChanged}
+            onNotice={setNotice}
+          />
+        ) : format.preview === 'image' ? (
+          <ImagePreview
+            ref={imageRef}
+            root={root}
+            record={record}
+            onError={setError}
+            onDirtyChange={setImageDirty}
+          />
+        ) : format.preview === 'office' ? (
+          <OfficePreview
+            root={root}
+            record={record}
+            kind={format.office ?? 'docx'}
+            onError={setError}
+          />
+        ) : (
+          <EmptyState
+            icon={<FileIcon />}
+            title="No preview for this file yet"
+            body={`${record.name} is stored in the library. Editing and preview for this format are not implemented; you can still export a copy.`}
+            action={
+              <Button
+                variant="primary"
+                icon={<ExportIcon />}
+                onClick={() => void exportDocument()}
+              >
+                Export a copy
+              </Button>
             }
-            onBack();
-          }}
-        />
-      )}
+          />
+        )}
 
-      {confirmReopen && (
-        <ConfirmDialog
-          busy={busy}
-          title="Reopen with this encoding?"
-          body={`Reopening re-reads "${record.name}" from disk as ${ENCODING_LABELS[encoding]}. Unsaved changes will be discarded.`}
-          confirmLabel="Reopen"
-          onCancel={() => setConfirmReopen(false)}
-          onConfirm={() => void reopenWithEncoding()}
-        />
-      )}
-    </main>
+        {confirmDiscard && (
+          <ConfirmDialog
+            busy={false}
+            title="Discard changes?"
+            body={`"${record.name}" has unsaved changes. Leaving the editor discards them.`}
+            confirmLabel="Discard changes"
+            onCancel={() => setConfirmDiscard(false)}
+            onConfirm={() => {
+              setConfirmDiscard(false);
+              if (editable) {
+                void api.removeDraft(libraryId, record.id).catch(() => {
+                  // A leftover draft is harmless; the next open discards it.
+                });
+              }
+              onBack();
+            }}
+          />
+        )}
+
+        {confirmReopen && (
+          <ConfirmDialog
+            busy={busy}
+            title="Reopen with this encoding?"
+            body={`Reopening re-reads "${record.name}" from disk as ${ENCODING_LABELS[encoding]}. Unsaved changes will be discarded.`}
+            confirmLabel="Reopen"
+            onCancel={() => setConfirmReopen(false)}
+            onConfirm={() => void reopenWithEncoding()}
+          />
+        )}
+      </DocumentShell>
+
+      <Toast message={notice} onDismiss={() => setNotice(null)} />
+    </>
   );
 }
