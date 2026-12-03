@@ -96,6 +96,28 @@ reverted but not edited or deleted, and ink/underline/strikeout markup is not
 created. Duplicated pages show their widgets and saved annotations on the first
 copy only.
 
+## Design
+
+The guiding idea is **quiet frame, loud document**: chrome recedes so the
+document stays the focus, and the app never hides what it is about to do.
+
+- **Quiet chrome.** One shared document shell across formats: back, title and
+  dirty state, a primary action, an overflow menu, then format tools, content,
+  and a status bar.
+- **Visible trust.** Dirty/saved state, encoding and line endings, read-only
+  previews, and export-copy behavior stay on screen; destructive or lossy
+  actions ask first.
+- **Calm by default.** Persistent problems appear as inline alerts with a
+  dismiss control; short confirmations use a bottom-right toast. Rare actions
+  live behind overflow instead of competing with Save.
+- **Keyboard-first and fast.** Icon-only controls have labels, focus is always
+  visible, motion respects `prefers-reduced-motion`, and heavy editors keep
+  loading lazily.
+
+Build UI from `src/ui/` primitives and the tokens in `src/styles.css` rather
+than one-off colors or radii. Dark is the default; the tokens are structured so
+a light theme can be added later without rewriting components.
+
 ## Prerequisites
 
 - Node 20+ (installed in this workspace at `%LOCALAPPDATA%\nodejs`)
@@ -194,6 +216,10 @@ npm run spike:headless -- --debug          # force the debug build
 - `src/lib/text.ts` — encoding and line-ending labels for the status bar.
 - `src/LibraryView.tsx` / `src/DocumentRow.tsx` / `src/SetupView.tsx` — the
   library UI, including the draft-recovery list.
+- `src/DocumentShell.tsx` — the shared document header (back, title, dirty
+  state, primary action) and inline error slot; `src/ui/` — token-driven
+  primitives (buttons, toolbar, segmented control, menu, alert, toast, empty
+  and loading states, status bar) plus the inline SVG icon set.
 - `src/DocumentView.tsx` — the open-document shell, save/export, autosaved
   drafts, recovery, and the close guard.
 - `src/TextEditor.tsx` — CodeMirror 6, with per-language packages loaded on
