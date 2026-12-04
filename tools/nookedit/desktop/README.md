@@ -23,10 +23,14 @@ fallback used by NookBin.
 2. **Import** — use the Import button or drop files anywhere in the window.
    Files are copied into `documents/<id>/` and added to `library.json`.
    Duplicate names get a ` (2)` suffix instead of overwriting.
-3. **Manage** — rename a document in place (its file is renamed too) or delete
-   it (its folder is removed). Every change is written through a
-   temp-then-rename of `library.json`. **Merge PDFs** combines selected PDFs
-   into a new library document; the originals stay as they are.
+3. **Manage** — search by name or type, filter to text, PDF, images, or office
+   documents, and sort by recently updated, name, size, or type. Select rows
+   (or **Select all** in the current view) to delete in bulk or merge PDFs.
+   Rename or delete a single document from its row menu; rename also renames
+   the file on disk. Every change is written through a temp-then-rename of
+   `library.json`. **Merge PDFs** combines selected PDFs into a new library
+   document; the originals stay as they are. Search, filters, selection, and
+   scroll position survive opening a document and coming back.
 4. **Open and edit** — click a document:
    - `.txt`, `.md`, and other text-like files open in CodeMirror. Markdown has a
      rendered preview. JSON, JavaScript/TypeScript, HTML, CSS, XML, Python, and

@@ -628,6 +628,102 @@ button.ui-icon-button {
   font-size: 12px;
 }
 
+.library-toolbar {
+  padding: 10px 28px;
+  background: var(--surface-1);
+}
+
+.library-search {
+  display: flex;
+  flex: 1 1 240px;
+  align-items: center;
+  gap: 8px;
+  max-width: 420px;
+  min-height: 32px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  color: var(--muted);
+}
+
+.library-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.library-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+
+.library-search input::placeholder {
+  color: var(--text-faint);
+}
+
+.library-search .ui-icon-button {
+  width: 26px;
+  height: 26px;
+}
+
+.library-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.library-sort select {
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-inset);
+  color: var(--text);
+  font: inherit;
+}
+
+.select-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.select-all input,
+.doc-select {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.selection-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 28px 0;
+  padding: 8px 10px 8px 14px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-lg);
+  background: var(--accent-soft);
+}
+
+.selection-bar strong {
+  margin-right: 4px;
+  font-size: 13px;
+}
+
 .doc-list {
   display: flex;
   flex-direction: column;
@@ -642,10 +738,19 @@ button.ui-icon-button {
   gap: 14px;
   padding: 10px 10px;
   border-bottom: 1px solid var(--border);
+  transition: background var(--duration-fast) var(--ease);
 }
 
 .doc-row:hover {
   background: rgba(255, 255, 255, 0.025);
+}
+
+.doc-row.is-selected {
+  background: var(--accent-soft);
+}
+
+.doc-row.is-selected:hover {
+  background: var(--accent-soft);
 }
 
 .doc-row.editing {
@@ -708,6 +813,19 @@ button.ui-icon-button {
 .doc-actions {
   display: flex;
   gap: 4px;
+  opacity: 0.45;
+  transition: opacity var(--duration-fast) var(--ease);
+}
+
+.doc-row:hover .doc-actions,
+.doc-row:focus-within .doc-actions,
+.doc-row.is-selected .doc-actions {
+  opacity: 1;
+}
+
+.doc-actions .ui-icon-button {
+  width: 30px;
+  height: 30px;
 }
 
 .rename-form {
@@ -2000,6 +2118,23 @@ button.back {
     padding: 10px 0;
   }
 
+  .library-toolbar {
+    padding: 10px 18px;
+  }
+
+  .library-search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .library-toolbar .ui-segmented {
+    flex-wrap: wrap;
+  }
+
+  .selection-bar {
+    margin: 12px 18px 0;
+  }
+
   .doc-list {
     padding: 4px 10px 32px;
   }
@@ -2043,6 +2178,12 @@ button.back {
   .ui-toast-region {
     right: 12px;
     bottom: 12px;
+  }
+}
+
+@media (hover: none) {
+  .doc-actions {
+    opacity: 1;
   }
 }
 

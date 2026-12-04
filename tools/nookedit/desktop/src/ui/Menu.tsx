@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
-import { Button } from './Button';
-import { ChevronDownIcon } from './icons';
+import { Button, IconButton } from './Button';
+import { ChevronDownIcon, MoreIcon } from './icons';
 
 export type MenuItem = {
   label: string;
@@ -16,9 +16,10 @@ type Props = {
   items: MenuItem[];
   className?: string;
   icon?: ReactNode;
+  iconOnly?: boolean;
 };
 
-export function Menu({ label, items, className, icon }: Props) {
+export function Menu({ label, items, className, icon, iconOnly }: Props) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -77,17 +78,28 @@ export function Menu({ label, items, className, icon }: Props) {
 
   return (
     <div className={['ui-menu', className].filter(Boolean).join(' ')} ref={rootRef}>
-      <Button
-        ref={triggerRef}
-        variant="secondary"
-        icon={icon}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-      >
-        {label}
-        <ChevronDownIcon size={12} />
-      </Button>
+      {iconOnly ? (
+        <IconButton
+          ref={triggerRef}
+          label={label}
+          icon={icon ?? <MoreIcon />}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+        />
+      ) : (
+        <Button
+          ref={triggerRef}
+          variant="secondary"
+          icon={icon}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+        >
+          {label}
+          <ChevronDownIcon size={12} />
+        </Button>
+      )}
 
       {open && (
         <div

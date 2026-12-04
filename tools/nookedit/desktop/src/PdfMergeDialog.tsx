@@ -5,6 +5,7 @@ import { formatSize } from './lib/format';
 
 type Props = {
   records: DocumentRecord[];
+  initialSelected?: string[];
   busy: boolean;
   onCancel: () => void;
   onConfirm: (ids: string[]) => void;
@@ -12,12 +13,18 @@ type Props = {
 
 export function PdfMergeDialog({
   records,
+  initialSelected,
   busy,
   onCancel,
   onConfirm,
 }: Props) {
   const [order, setOrder] = useState(() => records.map((record) => record.id));
-  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [selected, setSelected] = useState<Set<string>>(() => {
+    const available = new Set(records.map((record) => record.id));
+    return new Set(
+      (initialSelected ?? []).filter((id) => available.has(id)),
+    );
+  });
   const cancelRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {

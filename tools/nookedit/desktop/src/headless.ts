@@ -2,6 +2,11 @@ import { invoke } from '@tauri-apps/api/core';
 
 import { api, type HeadlessConfig } from './lib/api';
 import { describeError } from './lib/errors';
+import {
+  matchesLibraryFilter,
+  matchesLibraryQuery,
+  selectLibraryRecords,
+} from './lib/library-view';
 
 type LibraryReport = {
   root: string;
@@ -679,6 +684,79 @@ export async function runHeadless(config: HeadlessConfig) {
     };
   } catch (error) {
     report.formatsError = describeError(error);
+  }
+
+  // Exercise the library workspace's pure filtering, searching, and sorting
+  // rules without needing a real library on disk.
+  try {
+    const records = [
+      {
+        id: 'doc_notes',
+        name: 'Notes.md',
+        mediaType: 'text/markdown',
+        size: 30,
+        path: 'Notes.md',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-02T00:00:00.000Z',
+      },
+      {
+        id: 'doc_report',
+        name: 'Report.pdf',
+        mediaType: 'application/pdf',
+        size: 200,
+        path: 'Report.pdf',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-03T00:00:00.000Z',
+      },
+      {
+        id: 'doc_photo',
+        name: 'Photo.png',
+        mediaType: 'image/png',
+        size: 100,
+        path: 'Photo.png',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        id: 'doc_budget',
+        name: 'Budget.xlsx',
+        mediaType:
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        size: 400,
+        path: 'Budget.xlsx',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-04T00:00:00.000Z',
+      },
+      {
+        id: 'doc_data',
+        name: 'Data.csv',
+        mediaType: 'text/csv',
+        size: 20,
+        path: 'Data.csv',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2025-12-31T00:00:00.000Z',
+      },
+    ];
+
+    const names = (
+      state: Parameters<typeof selectLibraryRecords>[1],
+    ) => selectLibraryRecords(records, state).map((record) => record.name);
+
+    report.libraryView = {
+      textFilter: names({ query: '', filter: 'text', sort: 'name' }),
+      pdfFilter: names({ query: '', filter: 'pdf', sort: 'name' }),
+      imageFilter: names({ query: '', filter: 'image', sort: 'name' }),
+      officeFilter: names({ query: '', filter: 'office', sort: 'name' }),
+      nameSort: names({ query: '', filter: 'all', sort: 'name' }),
+      sizeSort: names({ query: '', filter: 'all', sort: 'size' }),
+      updatedSort: names({ query: '', filter: 'all', sort: 'updated' }),
+      searchByName: names({ query: 'budget', filter: 'all', sort: 'name' }),
+      searchByType: names({ query: 'pdf', filter: 'all', sort: 'name' }),
+      pdfMatchesImageFilter: matchesLibraryFilter(records[1], 'image'),
+      pdfMatchesTypeQuery: matchesLibraryQuery(records[1], 'application/pdf'),
+    };
+  } catch (error) {
+    report.libraryViewError = describeError(error);
   }
 
   // Parse a quoted CSV sample and a couple of delimiter variants. The table

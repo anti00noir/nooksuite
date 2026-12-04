@@ -13,6 +13,10 @@ import {
   type LibrarySnapshot,
 } from './lib/api';
 import { describeError } from './lib/errors';
+import {
+  DEFAULT_LIBRARY_VIEW,
+  type LibraryViewState,
+} from './lib/library-view';
 import { AppLoading } from './ui';
 
 // The editor, PDF viewer, and Markdown renderer are only needed once a
@@ -36,6 +40,9 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [libraryView, setLibraryView] = useState<LibraryViewState>(() => ({
+    ...DEFAULT_LIBRARY_VIEW,
+  }));
 
   const available = isTauri();
   const openRecord =
@@ -95,6 +102,7 @@ export default function App() {
       await api.saveSettings({ libraryPath: next.root });
       setSnapshot(next);
       setOpenId(null);
+      setLibraryView({ ...DEFAULT_LIBRARY_VIEW });
       setPhase('library');
       return true;
     } catch (cause) {
@@ -216,6 +224,8 @@ export default function App() {
       busy={busy}
       error={error}
       notice={notice}
+      viewState={libraryView}
+      onViewState={setLibraryView}
       onSnapshot={setSnapshot}
       onOpenLibrary={openLibrary}
       onOpenDocument={(record) => setOpenId(record.id)}

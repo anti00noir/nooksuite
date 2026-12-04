@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { open } from '@tauri-apps/plugin-dialog';
@@ -6,12 +15,36 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DocumentRow } from './DocumentRow';
 import { PdfMergeDialog } from './PdfMergeDialog';
-import { Alert, Button, EmptyState, Toast } from './ui';
-import { FolderIcon, ImportIcon, MergeIcon } from './ui/icons';
+import {
+  Alert,
+  Button,
+  EmptyState,
+  IconButton,
+  SegmentedControl,
+  Toast,
+  Toolbar,
+  ToolbarSpacer,
+} from './ui';
+import {
+  CloseIcon,
+  DeleteIcon,
+  FolderIcon,
+  ImportIcon,
+  MergeIcon,
+  SearchIcon,
+} from './ui/icons';
 import { api, type DocumentRecord, type Draft, type LibrarySnapshot } from './lib/api';
 import { documentFormat } from './lib/documents';
 import { describeError } from './lib/errors';
 import { formatDateTime, formatSize } from './lib/format';
+import {
+  LIBRARY_FILTERS,
+  LIBRARY_SORTS,
+  selectLibraryRecords,
+  type LibraryFilter,
+  type LibrarySort,
+  type LibraryViewState,
+} from './lib/library-view';
 
 type Props = {
   snapshot: LibrarySnapshot;
@@ -19,6 +52,8 @@ type Props = {
   busy: boolean;
   error: string | null;
   notice: string | null;
+  viewState: LibraryViewState;
+  onViewState: Dispatch<SetStateAction<LibraryViewState>>;
   onSnapshot: (snapshot: LibrarySnapshot) => void;
   onOpenLibrary: (path: string) => Promise<boolean>;
   onOpenDocument: (record: DocumentRecord) => void;
@@ -33,6 +68,8 @@ export function LibraryView({
   busy,
   error,
   notice,
+  viewState,
+  onViewState,
   onSnapshot,
   onOpenLibrary,
   onOpenDocument,
@@ -41,14 +78,93 @@ export function LibraryView({
   onNotice,
 }: Props) {
   const [dragging, setDragging] = useState(false);
-  const [pendingDelete, setPendingDelete] = useState<DocumentRecord | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<DocumentRecord[] | null>(
+    null,
+  );
   const [mergeOpen, setMergeOpen] = useState(false);
+  const [mergeInitial, setMergeInitial] = useState<string[]>([]);
   const [mergeBusy, setMergeBusy] = useState(false);
   const importing = useRef(false);
+  const selectAllRef = useRef<HTMLInputElement>(null);
+  const initialScroll = useRef(viewState.scrollY);
 
-  const pdfRecords = snapshot.records.filter(
-    (record) => documentFormat(record).preview === 'pdf',
+  const updateView = useCallback(
+    (patch: Partial<LibraryViewState>) => {
+      onViewState((current) => ({ ...current, ...patch }));
+    },
+    [onViewState],
   );
+
+  const pdfRecords = useMemo(
+    () =>
+      snapshot.records.filter(
+        (record) => documentFormat(record).preview === 'pdf',
+      ),
+    [snapshot.records],
+  );
+
+  const visibleRecords = useMemo(
+    () =>
+      selectLibraryRecords(snapshot.records, {
+        query: viewState.query,
+        filter: viewState.filter,
+        sort: viewState.sort,
+      }),
+    [snapshot.records, viewState.query, viewState.filter, viewState.sort],
+  );
+
+  const selectedSet = useMemo(
+    () => new Set(viewState.selected),
+    [viewState.selected],
+  );
+
+  const selectedRecords = useMemo(
+    () => snapshot.records.filter((record) => selectedSet.has(record.id)),
+    [snapshot.records, selectedSet],
+  );
+
+  const selectedPdfIds = useMemo(
+    () =>
+      selectedRecords
+        .filter((record) => documentFormat(record).preview === 'pdf')
+        .map((record) => record.id),
+    [selectedRecords],
+  );
+
+  const allSelected =
+    visibleRecords.length > 0 &&
+    visibleRecords.every((record) => selectedSet.has(record.id));
+  const someSelected =
+    !allSelected &&
+    visibleRecords.some((record) => selectedSet.has(record.id));
+  const filtering =
+    viewState.query.trim() !== '' || viewState.filter !== 'all';
+  const visibleSize = visibleRecords.reduce(
+    (sum, record) => sum + record.size,
+    0,
+  );
+
+  // Returning from a document remounts the library; restore the reading
+  // position captured when the document was opened.
+  useLayoutEffect(() => {
+    window.scrollTo(0, initialScroll.current);
+  }, []);
+
+  useEffect(() => {
+    if (selectAllRef.current) {
+      selectAllRef.current.indeterminate = someSelected;
+    }
+  }, [someSelected]);
+
+  // Drop selections whose records disappeared after a delete or library reload.
+  useEffect(() => {
+    const ids = new Set(snapshot.records.map((record) => record.id));
+    const next = viewState.selected.filter((id) => ids.has(id));
+
+    if (next.length !== viewState.selected.length) {
+      onViewState((current) => ({ ...current, selected: next }));
+    }
+  }, [snapshot.records, viewState.selected, onViewState]);
 
   const importPaths = useCallback(
     async (paths: string[]) => {
@@ -140,19 +256,41 @@ export function LibraryView({
   const cancelDelete = useCallback(() => setPendingDelete(null), []);
 
   async function confirmDelete() {
-    if (!pendingDelete) return;
+    const targets = pendingDelete;
+    if (!targets || targets.length === 0) return;
 
     onBusy(true);
     onError(null);
     onNotice(null);
 
+    let latest = snapshot;
+    let removed = 0;
+
     try {
-      onSnapshot(await api.removeDocument(snapshot.root, pendingDelete.id));
-      onNotice(`Deleted "${pendingDelete.name}".`);
-      setPendingDelete(null);
+      for (const record of targets) {
+        latest = await api.removeDocument(snapshot.root, record.id);
+        removed += 1;
+      }
+
+      onSnapshot(latest);
+      updateView({ selected: [] });
+      onNotice(
+        targets.length === 1
+          ? `Deleted "${targets[0].name}".`
+          : `Deleted ${targets.length} documents.`,
+      );
     } catch (cause) {
       onError(describeError(cause));
+
+      if (removed > 0) {
+        try {
+          onSnapshot(await api.openLibrary(snapshot.root));
+        } catch {
+          // The error above already explains the failure.
+        }
+      }
     } finally {
+      setPendingDelete(null);
       onBusy(false);
     }
   }
@@ -189,6 +327,8 @@ export function LibraryView({
 
       onSnapshot(await api.openLibrary(snapshot.root));
       setMergeOpen(false);
+      setMergeInitial([]);
+      updateView({ selected: [] });
       onNotice(`Merged ${selected.length} PDFs into "${created.name}".`);
     } catch (cause) {
       onError(describeError(cause));
@@ -223,7 +363,34 @@ export function LibraryView({
     if (typeof selected === 'string') await onOpenLibrary(selected);
   }
 
-  const totalSize = snapshot.records.reduce((sum, record) => sum + record.size, 0);
+  function openDocument(record: DocumentRecord) {
+    updateView({ scrollY: window.scrollY });
+    onOpenDocument(record);
+  }
+
+  function toggleSelected(record: DocumentRecord, checked: boolean) {
+    onViewState((current) => {
+      const next = new Set(current.selected);
+      if (checked) next.add(record.id);
+      else next.delete(record.id);
+      return { ...current, selected: [...next] };
+    });
+  }
+
+  function toggleSelectAll(checked: boolean) {
+    updateView({
+      selected: checked ? visibleRecords.map((record) => record.id) : [],
+    });
+  }
+
+  function clearFilters() {
+    updateView({ query: '', filter: 'all', selected: [] });
+  }
+
+  function openMerge(ids: string[]) {
+    setMergeInitial(ids);
+    setMergeOpen(true);
+  }
 
   return (
     <main className="library">
@@ -245,7 +412,7 @@ export function LibraryView({
           </Button>
           <Button
             icon={<MergeIcon />}
-            onClick={() => setMergeOpen(true)}
+            onClick={() => openMerge([])}
             disabled={busy || pdfRecords.length < 2}
             title={
               pdfRecords.length < 2
@@ -268,12 +435,73 @@ export function LibraryView({
 
       <div className="library-summary">
         <span>
-          {snapshot.records.length}{' '}
+          {filtering
+            ? `${visibleRecords.length} of ${snapshot.records.length}`
+            : snapshot.records.length}{' '}
           {snapshot.records.length === 1 ? 'document' : 'documents'}
         </span>
-        <span>{formatSize(totalSize)}</span>
-        <span>Drop files anywhere to import</span>
+        <span>{formatSize(visibleSize)}</span>
+        <span>{filtering ? 'Filtered view' : 'Drop files anywhere to import'}</span>
       </div>
+
+      <Toolbar className="library-toolbar" label="Library controls">
+        <div className="library-search" role="search">
+          <SearchIcon />
+          <input
+            type="text"
+            value={viewState.query}
+            onChange={(event) =>
+              updateView({ query: event.target.value, selected: [] })
+            }
+            placeholder="Search documents"
+            aria-label="Search documents"
+          />
+          {viewState.query && (
+            <IconButton
+              label="Clear search"
+              icon={<CloseIcon />}
+              onClick={() => updateView({ query: '', selected: [] })}
+            />
+          )}
+        </div>
+
+        <SegmentedControl<LibraryFilter>
+          label="Filter documents"
+          value={viewState.filter}
+          options={LIBRARY_FILTERS}
+          onChange={(filter) => updateView({ filter, selected: [] })}
+        />
+
+        <label className="library-sort">
+          Sort
+          <select
+            value={viewState.sort}
+            onChange={(event) =>
+              updateView({ sort: event.target.value as LibrarySort })
+            }
+          >
+            {LIBRARY_SORTS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <ToolbarSpacer />
+
+        <label className="select-all">
+          <input
+            ref={selectAllRef}
+            type="checkbox"
+            checked={allSelected}
+            onChange={(event) => toggleSelectAll(event.target.checked)}
+            disabled={busy || visibleRecords.length === 0}
+            aria-label="Select all visible documents"
+          />
+          Select all
+        </label>
+      </Toolbar>
 
       {error && (
         <Alert tone="danger" onDismiss={() => onError(null)}>
@@ -281,6 +509,41 @@ export function LibraryView({
         </Alert>
       )}
       <Toast message={notice} onDismiss={() => onNotice(null)} />
+
+      {selectedRecords.length > 0 && (
+        <div className="selection-bar">
+          <strong aria-live="polite">
+            {selectedRecords.length} selected
+          </strong>
+          <Button
+            icon={<MergeIcon />}
+            onClick={() => openMerge(selectedPdfIds)}
+            disabled={busy || selectedPdfIds.length < 2}
+            title={
+              selectedPdfIds.length < 2
+                ? 'Select at least two PDFs to merge them'
+                : 'Merge the selected PDFs into a new document'
+            }
+          >
+            Merge selected
+          </Button>
+          <Button
+            variant="danger"
+            icon={<DeleteIcon />}
+            onClick={() => setPendingDelete(selectedRecords)}
+            disabled={busy}
+          >
+            Delete
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => updateView({ selected: [] })}
+            disabled={busy}
+          >
+            Clear
+          </Button>
+        </div>
+      )}
 
       {drafts.length > 0 && (
         <section className="draft-recovery" aria-label="Unsaved drafts">
@@ -304,7 +567,7 @@ export function LibraryView({
                   <button
                     type="button"
                     className="draft-open"
-                    onClick={() => onOpenDocument(record)}
+                    onClick={() => openDocument(record)}
                   >
                     {record.name}
                   </button>
@@ -332,15 +595,24 @@ export function LibraryView({
             </Button>
           }
         />
+      ) : visibleRecords.length === 0 ? (
+        <EmptyState
+          icon={<SearchIcon />}
+          title="No matching documents"
+          body="Try a different search or filter."
+          action={<Button onClick={clearFilters}>Clear search and filters</Button>}
+        />
       ) : (
         <ul className="doc-list">
-          {snapshot.records.map((record) => (
+          {visibleRecords.map((record) => (
             <DocumentRow
               key={record.id}
               record={record}
               busy={busy}
-              onOpen={onOpenDocument}
-              onDelete={setPendingDelete}
+              selected={selectedSet.has(record.id)}
+              onSelect={toggleSelected}
+              onOpen={openDocument}
+              onDelete={(target) => setPendingDelete([target])}
               onRename={rename}
             />
           ))}
@@ -356,9 +628,21 @@ export function LibraryView({
       {pendingDelete && (
         <ConfirmDialog
           busy={busy}
-          title="Delete document"
-          body={`Delete "${pendingDelete.name}"? Its file is removed from the library folder.`}
-          confirmLabel="Delete document"
+          title={
+            pendingDelete.length === 1
+              ? 'Delete document'
+              : `Delete ${pendingDelete.length} documents`
+          }
+          body={
+            pendingDelete.length === 1
+              ? `Delete "${pendingDelete[0].name}"? Its file is removed from the library folder.`
+              : `Delete ${pendingDelete.length} documents? Their files are removed from the library folder.`
+          }
+          confirmLabel={
+            pendingDelete.length === 1
+              ? 'Delete document'
+              : `Delete ${pendingDelete.length} documents`
+          }
           onCancel={cancelDelete}
           onConfirm={() => void confirmDelete()}
         />
@@ -367,8 +651,12 @@ export function LibraryView({
       {mergeOpen && (
         <PdfMergeDialog
           records={pdfRecords}
+          initialSelected={mergeInitial}
           busy={mergeBusy}
-          onCancel={() => setMergeOpen(false)}
+          onCancel={() => {
+            setMergeOpen(false);
+            setMergeInitial([]);
+          }}
           onConfirm={(ids) => void mergePdfs(ids)}
         />
       )}

@@ -1,18 +1,29 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
-import { Button } from './ui';
+import { Button, Menu, type MenuItem } from './ui';
+import { DeleteIcon, RenameIcon } from './ui/icons';
 import type { DocumentRecord } from './lib/api';
 import { badgeFor, formatDate, formatSize } from './lib/format';
 
 type Props = {
   record: DocumentRecord;
   busy: boolean;
+  selected: boolean;
+  onSelect: (record: DocumentRecord, selected: boolean) => void;
   onOpen: (record: DocumentRecord) => void;
   onDelete: (record: DocumentRecord) => void;
   onRename: (id: string, name: string) => Promise<boolean>;
 };
 
-export function DocumentRow({ record, busy, onOpen, onDelete, onRename }: Props) {
+export function DocumentRow({
+  record,
+  busy,
+  selected,
+  onSelect,
+  onOpen,
+  onDelete,
+  onRename,
+}: Props) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(record.name);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -75,8 +86,33 @@ export function DocumentRow({ record, busy, onOpen, onDelete, onRename }: Props)
     );
   }
 
+  const actions: MenuItem[] = [
+    {
+      label: 'Rename',
+      icon: <RenameIcon />,
+      onSelect: startEditing,
+      disabled: busy,
+    },
+    {
+      label: 'Delete',
+      icon: <DeleteIcon />,
+      onSelect: () => onDelete(record),
+      disabled: busy,
+      danger: true,
+    },
+  ];
+
   return (
-    <li className="doc-row">
+    <li className={selected ? 'doc-row is-selected' : 'doc-row'}>
+      <input
+        type="checkbox"
+        className="doc-select"
+        checked={selected}
+        onChange={(event) => onSelect(record, event.target.checked)}
+        aria-label={`Select ${record.name}`}
+        disabled={busy}
+      />
+
       <button
         type="button"
         className="doc-open"
@@ -99,17 +135,11 @@ export function DocumentRow({ record, busy, onOpen, onDelete, onRename }: Props)
       </button>
 
       <div className="doc-actions">
-        <Button variant="ghost" onClick={startEditing} disabled={busy}>
-          Rename
-        </Button>
-        <Button
-          variant="ghost"
-          className="danger"
-          onClick={() => onDelete(record)}
-          disabled={busy}
-        >
-          Delete
-        </Button>
+        <Menu
+          iconOnly
+          label={`Actions for ${record.name}`}
+          items={actions}
+        />
       </div>
     </li>
   );
