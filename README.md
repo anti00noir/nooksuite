@@ -33,10 +33,12 @@ uses. Planned formats are PDF, plain text, and Markdown; PDF scope is view,
 page operations, and annotations/forms rather than text reflow.
 
 NookEdit is at **Phase 5**: the desktop app opens a library folder, imports
-documents, and opens them for editing. Text and Markdown use CodeMirror (with a
-Markdown preview), PDFs use a pdf.js viewer with a thumbnail grid for rotating,
-reordering, duplicating, and deleting pages, form filling, and sticky-note and
-highlight annotations. Every format can be exported.
+documents, and opens them for editing. The library supports search, type
+filters, sorting, multi-select, bulk delete, and PDF merging. Text and Markdown
+use CodeMirror (with a Markdown preview), PDFs use a pdf.js viewer with a
+thumbnail grid for rotating, reordering, duplicating, and deleting pages, form
+filling, and sticky-note and highlight annotations. Every format can be
+exported, and `?` opens the keyboard shortcut list.
 The on-disk format is specified in
 [`docs/library-format.md`](docs/library-format.md). NookBin now reads the same
 library through the native messaging host in `tools/nookedit/host` and falls
