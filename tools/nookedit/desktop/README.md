@@ -138,6 +138,9 @@ Build UI from `src/ui/` primitives and the tokens in `src/styles.css` rather
 than one-off colors or radii. Dark is the default; the tokens are structured so
 a light theme can be added later without rewriting components.
 
+Deferred work and known limits are tracked in
+[`docs/deferred-work.md`](../../../docs/deferred-work.md).
+
 ## Prerequisites
 
 - Node 20+ (installed in this workspace at `%LOCALAPPDATA%\nodejs`)

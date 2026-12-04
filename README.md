@@ -38,7 +38,8 @@ filters, sorting, multi-select, bulk delete, and PDF merging. Text and Markdown
 use CodeMirror (with a Markdown preview), PDFs use a pdf.js viewer with a
 thumbnail grid for rotating, reordering, duplicating, and deleting pages, form
 filling, and sticky-note and highlight annotations. Every format can be
-exported, and `?` opens the keyboard shortcut list.
+exported, and `?` opens the keyboard shortcut list. Deferred work and known
+limits are tracked in [`docs/deferred-work.md`](docs/deferred-work.md).
 The on-disk format is specified in
 [`docs/library-format.md`](docs/library-format.md). NookBin now reads the same
 library through the native messaging host in `tools/nookedit/host` and falls

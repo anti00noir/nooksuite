@@ -1,0 +1,66 @@
+# Deferred work
+
+Last updated: 2026-12-04
+
+The NookEdit UI/UX rollout (foundation, shared shell, library workspace, and
+keyboard/navigation polish) is complete. This file records the work that was
+intentionally deferred or remains a known limitation.
+
+## NookEdit
+
+### UI and platform
+
+- **Light theme toggle.** The tokens are structured so a light theme can be
+  added later, but dark is still the only shipped theme and there is no switch
+  yet.
+- **Office editing.** DOCX, ODT, and XLSX stay read-only previews. Export copies
+  the original bytes; editing and round-tripping are deferred.
+
+### PDF
+
+- **No text editing or reflow.** The PDF scope is viewing, page operations,
+  forms, and annotations.
+- **Forms.** XFA forms and signature fields are not supported.
+- **New annotations.** Only sticky notes and highlights are created. Ink,
+  underline, strikeout, squiggly, free-text boxes, replies, and other
+  annotation types are not created.
+- **Saved annotations.** Existing notes and highlight-family annotations are
+  read and displayed, but saved annotations cannot be edited or deleted.
+- **Duplicated pages.** Widgets and already-saved annotations appear on the
+  first copy only, even though both copies are in the rewritten PDF.
+- **Page-tree rebuilds.** Page edits rebuild through pdf.js `extractPages()`.
+  Catalog features it does not copy can be lost, and flattening is not offered.
+
+### Format preview limits
+
+- **CSV/TSV.** The table renders the first 1,000 rows and 60 columns; **Raw**
+  shows the rest.
+- **XLSX.** Previews stop at 500 rows, 40 columns, and 50 sheets.
+- **Office archives.** Previews are capped at 25 MB compressed and 64 MB
+  decompressed; larger or suspicious archives are rejected.
+- **Images.** Transforms are disabled above 40 megapixels to protect memory;
+  the original can still be exported. Formats the canvas cannot encode are
+  exported as PNG.
+
+### By design, not deferred
+
+- HTML and office previews run in an empty sandbox with a CSP that blocks
+  scripts and network requests. This is the security model, not a gap.
+- Image transforms are preview-only; the library copy stays unchanged until
+  **Export**.
+
+## Suite-level (NookBin)
+
+NookBin's current limitations are documented in
+[architecture.md](architecture.md#current-limitations). The main deferred items
+are:
+
+- only the first file input in the top frame is targeted; iframes, shadow DOM,
+  and canvas upload widgets are not specifically handled;
+- the upload-area fallback is heuristic, and synthetic events may be ignored by
+  pages that require trusted input;
+- injection and disk-library imports are capped at 32 MB;
+- Chrome-restricted pages use the standalone popup window;
+- the in-page panel closes when the page navigates;
+- IndexedDB fallback records are not migrated to the disk library, or back;
+- `file://` pages require the extension's file-URL permission.
