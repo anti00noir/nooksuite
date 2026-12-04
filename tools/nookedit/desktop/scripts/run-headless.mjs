@@ -380,6 +380,34 @@ if (report.officeError) {
   console.error(`office check error: ${report.officeError}`);
 }
 
+if (report.keyboard) {
+  const { textInput, checkbox, button, select, editable, noDialog, withDialog } =
+    report.keyboard;
+  console.log(
+    `keyboard check: text=${textInput} checkbox=${checkbox} button=${button} ` +
+      `select=${select} editable=${editable} ` +
+      `noDialog=${noDialog} withDialog=${withDialog}`,
+  );
+
+  if (
+    !textInput ||
+    checkbox ||
+    button ||
+    !select ||
+    !editable ||
+    noDialog ||
+    !withDialog
+  ) {
+    process.exitCode = 1;
+    console.error('keyboard target check failed');
+  }
+}
+
+if (report.keyboardError) {
+  process.exitCode = 1;
+  console.error(`keyboard check error: ${report.keyboardError}`);
+}
+
 if (report.pdfViewer) {
   const { name, pages, width, height, byteLength } = report.pdfViewer;
   console.log(

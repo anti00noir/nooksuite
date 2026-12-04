@@ -29,8 +29,9 @@ fallback used by NookBin.
    Rename or delete a single document from its row menu; rename also renames
    the file on disk. Every change is written through a temp-then-rename of
    `library.json`. **Merge PDFs** combines selected PDFs into a new library
-   document; the originals stay as they are. Search, filters, selection, and
-   scroll position survive opening a document and coming back.
+   document; the originals stay as they are. Search, filters, selection,
+   scroll position, and keyboard focus survive opening a document and coming
+   back.
 4. **Open and edit** — click a document:
    - `.txt`, `.md`, and other text-like files open in CodeMirror. Markdown has a
      rendered preview. JSON, JavaScript/TypeScript, HTML, CSS, XML, Python, and
@@ -78,9 +79,24 @@ fallback used by NookBin.
    editor contents with the same encoding and line endings as the document,
    even before saving; PDFs export pending page, form, and annotation edits;
    transformed images export the rotated or flipped result; untouched images,
-   office documents, and unknown formats copy their bytes.
+   office documents, and unknown formats copy their bytes. `Ctrl+Shift+S`
+   exports a copy from any document.
 6. **Reopen** — the app opens the saved library on launch and shows what is on
    disk, including documents added by another NookSuite tool.
+
+## Keyboard
+
+Press `?` anywhere outside a text field, or use the keyboard button in the
+library header or the **More** menu in a document, to see the shortcut list.
+
+- **Library** — `/` focuses search, `Ctrl+A` selects all visible documents,
+  `Enter` opens the focused row, and `Esc` clears the search, filters, or
+  selection in that order.
+- **Documents** — `Ctrl+S` saves and `Ctrl+Shift+S` exports a copy. In the PDF
+  viewer, `←`/`→` and `Page Up`/`Page Down` change pages.
+- **Dialogs** — `Esc` closes a dialog or menu without applying it.
+
+On macOS, use `Cmd` in place of `Ctrl`.
 
 Unsaved edits are guarded when leaving the editor. Closing the window while
 dirty asks first; the latest buffer is written to a draft before the prompt, so
@@ -220,10 +236,12 @@ npm run spike:headless -- --debug          # force the debug build
 - `src/lib/text.ts` — encoding and line-ending labels for the status bar.
 - `src/LibraryView.tsx` / `src/DocumentRow.tsx` / `src/SetupView.tsx` — the
   library UI, including the draft-recovery list.
-- `src/DocumentShell.tsx` — the shared document header (back, title, dirty
-  state, primary action) and inline error slot; `src/ui/` — token-driven
+- `src/DocumentShell.tsx` - the shared document header (back, title, dirty
+  state, primary action) and inline error slot; `src/ui/` - token-driven
   primitives (buttons, toolbar, segmented control, menu, alert, toast, empty
-  and loading states, status bar) plus the inline SVG icon set.
+  and loading states, status bar, shortcut dialog) plus the inline SVG icon
+  set; `src/lib/keyboard.ts` - typing-target and open-dialog guards for global
+  shortcuts.
 - `src/DocumentView.tsx` — the open-document shell, save/export, autosaved
   drafts, recovery, and the close guard.
 - `src/TextEditor.tsx` — CodeMirror 6, with per-language packages loaded on

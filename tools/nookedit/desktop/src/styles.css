@@ -1977,6 +1977,90 @@ button.back {
   width: min(480px, 100%);
 }
 
+.shortcuts-dialog {
+  width: min(560px, 100%);
+  max-height: min(82vh, 680px);
+  overflow-y: auto;
+}
+
+.shortcuts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.shortcuts-head h2 {
+  margin: 0;
+}
+
+.shortcuts-groups {
+  display: grid;
+  gap: 22px;
+  margin-top: 18px;
+}
+
+.shortcut-group h3 {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.shortcut-group dl {
+  display: grid;
+  gap: 0;
+  margin: 0;
+}
+
+.shortcut-row {
+  display: grid;
+  grid-template-columns: minmax(120px, auto) minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding: 7px 0;
+  border-top: 1px solid var(--border);
+}
+
+.shortcut-row:first-child {
+  border-top: 0;
+}
+
+.shortcut-row dt,
+.shortcut-row dd {
+  margin: 0;
+}
+
+.shortcut-row dd {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+kbd {
+  display: inline-block;
+  min-width: 22px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-inset);
+  color: var(--text);
+  font: 12px "Cascadia Mono", Consolas, monospace;
+  text-align: center;
+}
+
+.shortcuts-hint {
+  margin: 20px 0 0;
+  color: var(--text-faint);
+  font-size: 12px;
+}
+
+.shortcuts-hint kbd {
+  font-size: 11px;
+}
+
 .dialog-wide {
   width: min(620px, 100%);
 }

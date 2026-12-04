@@ -44,6 +44,7 @@ import {
 } from './ui/icons';
 import { api, type DocumentRecord } from './lib/api';
 import { describeError } from './lib/errors';
+import { hasOpenDialog } from './lib/keyboard';
 import { pdfjs } from './lib/pdf';
 import { splitPdfBytes, type PageRange } from './lib/pdf-compose';
 import {
@@ -554,6 +555,8 @@ export function PdfViewer({
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
+      if (hasOpenDialog()) return;
+
       const target = event.target as HTMLElement | null;
       if (
         target &&

@@ -116,6 +116,7 @@ export function DocumentRow({
       <button
         type="button"
         className="doc-open"
+        data-doc-open={record.id}
         onClick={() => onOpen(record)}
         disabled={busy}
       >

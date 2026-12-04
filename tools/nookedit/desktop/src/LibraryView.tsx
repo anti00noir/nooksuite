@@ -21,15 +21,18 @@ import {
   EmptyState,
   IconButton,
   SegmentedControl,
+  ShortcutsDialog,
   Toast,
   Toolbar,
   ToolbarSpacer,
+  type ShortcutGroup,
 } from './ui';
 import {
   CloseIcon,
   DeleteIcon,
   FolderIcon,
   ImportIcon,
+  KeyboardIcon,
   MergeIcon,
   SearchIcon,
 } from './ui/icons';
@@ -37,6 +40,11 @@ import { api, type DocumentRecord, type Draft, type LibrarySnapshot } from './li
 import { documentFormat } from './lib/documents';
 import { describeError } from './lib/errors';
 import { formatDateTime, formatSize } from './lib/format';
+import {
+  hasOpenDialog,
+  isTypingTarget,
+  modifierKeyLabel,
+} from './lib/keyboard';
 import {
   LIBRARY_FILTERS,
   LIBRARY_SORTS,
@@ -84,8 +92,10 @@ export function LibraryView({
   const [mergeOpen, setMergeOpen] = useState(false);
   const [mergeInitial, setMergeInitial] = useState<string[]>([]);
   const [mergeBusy, setMergeBusy] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const importing = useRef(false);
   const selectAllRef = useRef<HTMLInputElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
   const initialScroll = useRef(viewState.scrollY);
 
   const updateView = useCallback(
@@ -145,9 +155,18 @@ export function LibraryView({
   );
 
   // Returning from a document remounts the library; restore the reading
-  // position captured when the document was opened.
+  // position captured when the document was opened, then put focus back on
+  // the row so keyboard navigation continues where it left off.
   useLayoutEffect(() => {
     window.scrollTo(0, initialScroll.current);
+
+    const id = viewState.lastOpenedId;
+    if (!id) return;
+
+    const row = document.querySelector<HTMLButtonElement>(
+      `[data-doc-open="${id}"]`,
+    );
+    row?.focus({ preventScroll: true });
   }, []);
 
   useEffect(() => {
@@ -364,7 +383,7 @@ export function LibraryView({
   }
 
   function openDocument(record: DocumentRecord) {
-    updateView({ scrollY: window.scrollY });
+    updateView({ scrollY: window.scrollY, lastOpenedId: record.id });
     onOpenDocument(record);
   }
 
@@ -383,6 +402,56 @@ export function LibraryView({
     });
   }
 
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented) return;
+
+      const typing = isTypingTarget(event.target);
+      const mod = event.ctrlKey || event.metaKey;
+
+      if (event.key === '?' && !mod && !event.altKey) {
+        if (typing || hasOpenDialog()) return;
+        event.preventDefault();
+        setShortcutsOpen(true);
+        return;
+      }
+
+      if (event.key === '/' && !mod && !event.altKey) {
+        if (typing || hasOpenDialog()) return;
+        event.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+        return;
+      }
+
+      if (mod && !event.shiftKey && event.key.toLowerCase() === 'a') {
+        if (typing || hasOpenDialog() || busy) return;
+        event.preventDefault();
+        updateView({ selected: visibleRecords.map((record) => record.id) });
+        return;
+      }
+
+      if (event.key === 'Escape' && !mod && !event.altKey) {
+        if (typing || hasOpenDialog()) return;
+
+        if (viewState.query) updateView({ query: '', selected: [] });
+        else if (viewState.filter !== 'all')
+          updateView({ filter: 'all', selected: [] });
+        else if (viewState.selected.length > 0) updateView({ selected: [] });
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    busy,
+    updateView,
+    viewState.query,
+    viewState.filter,
+    viewState.selected.length,
+    visibleRecords,
+  ]);
+
   function clearFilters() {
     updateView({ query: '', filter: 'all', selected: [] });
   }
@@ -391,6 +460,26 @@ export function LibraryView({
     setMergeInitial(ids);
     setMergeOpen(true);
   }
+
+  const mod = modifierKeyLabel();
+  const shortcutGroups: ShortcutGroup[] = [
+    {
+      title: 'Library',
+      items: [
+        { keys: '/', label: 'Focus search' },
+        { keys: `${mod} + A`, label: 'Select all visible documents' },
+        { keys: 'Enter', label: 'Open the focused document' },
+        { keys: 'Esc', label: 'Clear search, filters, or selection' },
+      ],
+    },
+    {
+      title: 'General',
+      items: [
+        { keys: '?', label: 'Show keyboard shortcuts' },
+        { keys: 'Esc', label: 'Close dialogs and menus' },
+      ],
+    },
+  ];
 
   return (
     <main className="library">
@@ -430,6 +519,11 @@ export function LibraryView({
           >
             Change library
           </Button>
+          <IconButton
+            label="Keyboard shortcuts"
+            icon={<KeyboardIcon />}
+            onClick={() => setShortcutsOpen(true)}
+          />
         </div>
       </header>
 
@@ -448,11 +542,18 @@ export function LibraryView({
         <div className="library-search" role="search">
           <SearchIcon />
           <input
+            ref={searchRef}
             type="text"
             value={viewState.query}
             onChange={(event) =>
               updateView({ query: event.target.value, selected: [] })
             }
+            onKeyDown={(event) => {
+              if (event.key === 'Escape' && viewState.query) {
+                event.preventDefault();
+                updateView({ query: '', selected: [] });
+              }
+            }}
             placeholder="Search documents"
             aria-label="Search documents"
           />
@@ -658,6 +759,13 @@ export function LibraryView({
             setMergeInitial([]);
           }}
           onConfirm={(ids) => void mergePdfs(ids)}
+        />
+      )}
+
+      {shortcutsOpen && (
+        <ShortcutsDialog
+          groups={shortcutGroups}
+          onClose={() => setShortcutsOpen(false)}
         />
       )}
     </main>

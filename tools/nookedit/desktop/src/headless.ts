@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 
 import { api, type HeadlessConfig } from './lib/api';
 import { describeError } from './lib/errors';
+import { hasOpenDialog, isTypingTarget } from './lib/keyboard';
 import {
   matchesLibraryFilter,
   matchesLibraryQuery,
@@ -757,6 +758,48 @@ export async function runHeadless(config: HeadlessConfig) {
     };
   } catch (error) {
     report.libraryViewError = describeError(error);
+  }
+
+  // Check the keyboard helpers against real DOM controls. The shortcut
+  // listeners rely on these to stay out of text fields and open dialogs.
+  try {
+    const textInput = document.createElement('input');
+    textInput.type = 'text';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    const button = document.createElement('button');
+    const select = document.createElement('select');
+    const editable = document.createElement('div');
+    editable.contentEditable = 'true';
+
+    for (const element of [textInput, checkbox, button, select, editable]) {
+      document.body.appendChild(element);
+    }
+
+    const dialog = document.createElement('div');
+    dialog.setAttribute('role', 'dialog');
+
+    const keyboard = {
+      textInput: isTypingTarget(textInput),
+      checkbox: isTypingTarget(checkbox),
+      button: isTypingTarget(button),
+      select: isTypingTarget(select),
+      editable: isTypingTarget(editable),
+      noDialog: hasOpenDialog(),
+      withDialog: false,
+    };
+
+    document.body.appendChild(dialog);
+    keyboard.withDialog = hasOpenDialog();
+
+    dialog.remove();
+    for (const element of [textInput, checkbox, button, select, editable]) {
+      element.remove();
+    }
+
+    report.keyboard = keyboard;
+  } catch (error) {
+    report.keyboardError = describeError(error);
   }
 
   // Parse a quoted CSV sample and a couple of delimiter variants. The table

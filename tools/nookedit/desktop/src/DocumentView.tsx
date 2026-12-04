@@ -19,15 +19,18 @@ import {
   LoadingState,
   Menu,
   SegmentedControl,
+  ShortcutsDialog,
   StatusBar,
   Toast,
   type MenuItem,
+  type ShortcutGroup,
 } from './ui';
 import {
   ExportIcon,
   EyeIcon,
   FileIcon,
   GridIcon,
+  KeyboardIcon,
   MoreIcon,
   RenameIcon,
   SaveIcon,
@@ -47,6 +50,11 @@ import {
 } from './lib/documents';
 import { describeError } from './lib/errors';
 import { formatDate, formatDateTime, formatSize } from './lib/format';
+import {
+  hasOpenDialog,
+  isTypingTarget,
+  modifierKeyLabel,
+} from './lib/keyboard';
 import {
   ENCODING_LABELS,
   ENCODING_OPTIONS,
@@ -93,6 +101,7 @@ export function DocumentView({
   const [preview, setPreview] = useState(format.preview === 'csv');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [confirmReopen, setConfirmReopen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [encoding, setEncoding] = useState<TextEncoding>('utf8');
   const [detectedEncoding, setDetectedEncoding] =
     useState<TextEncoding>('utf8');
@@ -107,6 +116,10 @@ export function DocumentView({
     size: number;
   } | null>(null);
   const saving = useRef(false);
+  const shortcutActions = useRef<{
+    save: () => Promise<boolean>;
+    exportDocument: () => Promise<void>;
+  } | null>(null);
 
   const metadataChanged =
     encoding !== detectedEncoding || lineEnding !== savedLineEnding;
@@ -438,18 +451,30 @@ export function DocumentView({
   ]);
 
   useEffect(() => {
-    if (!canSave) return;
-
     function onKeyDown(event: KeyboardEvent) {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+      if (hasOpenDialog()) return;
+
+      const mod = event.ctrlKey || event.metaKey;
+
+      if (mod && event.key.toLowerCase() === 's') {
         event.preventDefault();
-        void save();
+
+        if (event.shiftKey) void shortcutActions.current?.exportDocument();
+        else if (canSave) void shortcutActions.current?.save();
+        return;
+      }
+
+      if (event.defaultPrevented || mod || event.altKey) return;
+
+      if (event.key === '?' && !isTypingTarget(event.target)) {
+        event.preventDefault();
+        setShortcutsOpen(true);
       }
     }
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [canSave, save]);
+  }, [canSave]);
 
   function onContentChange(next: string) {
     setContent(next);
@@ -622,6 +647,10 @@ export function DocumentView({
     }
   }
 
+  useEffect(() => {
+    shortcutActions.current = { save, exportDocument };
+  }, [save, exportDocument]);
+
   const menuItems: MenuItem[] = [];
 
   if (editable) {
@@ -642,6 +671,43 @@ export function DocumentView({
       disabled: busy || loading,
     });
   }
+
+  menuItems.push({
+    label: 'Keyboard shortcuts',
+    icon: <KeyboardIcon />,
+    onSelect: () => setShortcutsOpen(true),
+  });
+
+  const mod = modifierKeyLabel();
+  const shortcutGroups: ShortcutGroup[] = [
+    {
+      title: 'Document',
+      items: [
+        ...(canSave
+          ? [{ keys: `${mod} + S`, label: 'Save changes' }]
+          : []),
+        { keys: `${mod} + Shift + S`, label: 'Export a copy' },
+      ],
+    },
+  ];
+
+  if (format.preview === 'pdf') {
+    shortcutGroups.push({
+      title: 'PDF',
+      items: [
+        { keys: '← / →', label: 'Previous or next page' },
+        { keys: 'Page Up / Page Down', label: 'Previous or next page' },
+      ],
+    });
+  }
+
+  shortcutGroups.push({
+    title: 'General',
+    items: [
+      { keys: '?', label: 'Show keyboard shortcuts' },
+      { keys: 'Esc', label: 'Close dialogs and menus' },
+    ],
+  });
 
   const textFooter =
     editable && !loading && !loadError ? (
@@ -771,6 +837,7 @@ export function DocumentView({
                 icon={<SaveIcon />}
                 onClick={() => void save()}
                 disabled={!dirty || busy || lossy}
+                aria-keyshortcuts="Control+S Meta+S"
               >
                 {busy ? 'Saving…' : 'Save'}
               </Button>
@@ -780,6 +847,7 @@ export function DocumentView({
               icon={<ExportIcon />}
               onClick={() => void exportDocument()}
               disabled={busy || loading}
+              aria-keyshortcuts="Control+Shift+S Meta+Shift+S"
             >
               Export
             </Button>
@@ -922,6 +990,13 @@ export function DocumentView({
       </DocumentShell>
 
       <Toast message={notice} onDismiss={() => setNotice(null)} />
+
+      {shortcutsOpen && (
+        <ShortcutsDialog
+          groups={shortcutGroups}
+          onClose={() => setShortcutsOpen(false)}
+        />
+      )}
     </>
   );
 }

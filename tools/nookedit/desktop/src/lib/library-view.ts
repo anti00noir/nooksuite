@@ -10,6 +10,7 @@ export type LibraryViewState = {
   sort: LibrarySort;
   selected: string[];
   scrollY: number;
+  lastOpenedId: string | null;
 };
 
 export const DEFAULT_LIBRARY_VIEW: LibraryViewState = {
@@ -18,6 +19,7 @@ export const DEFAULT_LIBRARY_VIEW: LibraryViewState = {
   sort: 'updated',
   selected: [],
   scrollY: 0,
+  lastOpenedId: null,
 };
 
 export const LIBRARY_FILTERS: ReadonlyArray<{
