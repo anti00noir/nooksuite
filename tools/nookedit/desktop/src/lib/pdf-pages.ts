@@ -9,7 +9,7 @@ import type {
   PDFRef,
 } from 'pdf-lib';
 import type { AnnotationDraft } from './pdf-annotations';
-import { colorToRgb } from './pdf-annotations';
+import { annotationSubtype, colorToRgb } from './pdf-annotations';
 import { pdfjs } from './pdf';
 
 /**
@@ -323,11 +323,12 @@ function addAnnotationDrafts(
 
     const dict = document.context.obj({
       Type: PDFName.of('Annot'),
-      Subtype: PDFName.of(draft.kind === 'note' ? 'Text' : 'Highlight'),
+      Subtype: PDFName.of(annotationSubtype(draft.kind)),
       Rect: [x, y, right, top],
       C: colorToRgb(draft.color),
       F: 4,
       P: page.ref,
+      NM: PDFHexString.fromText(draft.id),
       T: PDFHexString.fromText('NookEdit'),
       M: modified,
     });
@@ -341,8 +342,10 @@ function addAnnotationDrafts(
     } else {
       const quad = draft.quads[0] ?? [x, top, right, top, x, y, right, y];
       dict.set(PDFName.of('QuadPoints'), document.context.obj(quad));
-      dict.set(PDFName.of('CA'), PDFNumber.of(0.45));
       dict.set(PDFName.of('Border'), document.context.obj([0, 0, 0]));
+      if (draft.kind === 'highlight') {
+        dict.set(PDFName.of('CA'), PDFNumber.of(0.45));
+      }
     }
 
     page.node.addAnnot(document.context.register(dict));

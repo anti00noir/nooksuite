@@ -466,8 +466,10 @@ if (report.pdfFormsError) console.error(`pdf forms error: ${report.pdfFormsError
 if (report.pdfAnnotations) {
   const {
     savedCount,
+    savedKinds,
     noteSaved,
     highlightSaved,
+    markupSaved,
     rotationAfterMove,
     editedCount,
     noteFollowedPage,
@@ -476,13 +478,14 @@ if (report.pdfAnnotations) {
     annotationsSurvived,
   } = report.pdfAnnotations;
   console.log(
-    `pdf annotations: saved=${savedCount} note=${noteSaved} highlight=${highlightSaved} ` +
+    `pdf annotations: saved=${savedCount} kinds=${JSON.stringify(savedKinds)} ` +
+      `note=${noteSaved} highlight=${highlightSaved} markup=${markupSaved} ` +
       `edited=${editedCount} rotation=${rotationAfterMove} ` +
       `noteFollowed=${noteFollowedPage} originalFollowed=${originalFollowedPage} ` +
       `highlightFollowed=${highlightFollowedPage} survived=${annotationsSurvived}`,
   );
 
-  if (!annotationsSurvived) {
+  if (!annotationsSurvived || !markupSaved) {
     process.exitCode = 1;
     console.error('pdf annotation check failed');
   }

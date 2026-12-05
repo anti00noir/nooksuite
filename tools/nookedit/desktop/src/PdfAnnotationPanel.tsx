@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
 
-import type {
-  AnnotationTool,
-  DisplayAnnotation,
+import {
+  annotationLabel,
+  type AnnotationTool,
+  type DisplayAnnotation,
 } from './lib/pdf-annotations';
 
 type Props = {
@@ -16,6 +17,38 @@ type Props = {
   onChangeDraft: (id: string, contents: string) => void;
   onClose: () => void;
 };
+
+const TOOLS: Array<{
+  value: Exclude<AnnotationTool, 'select'>;
+  title: string;
+  hint: string;
+}> = [
+  {
+    value: 'note',
+    title: 'Add a note: pick this tool, then click the page',
+    hint: 'Click the page to place a note.',
+  },
+  {
+    value: 'highlight',
+    title: 'Highlight: pick this tool, then drag across the page',
+    hint: 'Drag across the page to highlight an area.',
+  },
+  {
+    value: 'underline',
+    title: 'Underline: pick this tool, then drag across the page',
+    hint: 'Drag across the page to underline an area.',
+  },
+  {
+    value: 'strikeout',
+    title: 'Strikeout: pick this tool, then drag across the page',
+    hint: 'Drag across the page to strike out an area.',
+  },
+  {
+    value: 'squiggly',
+    title: 'Squiggly: pick this tool, then drag across the page',
+    hint: 'Drag across the page to add a squiggly underline.',
+  },
+];
 
 export function PdfAnnotationPanel({
   annotations,
@@ -38,55 +71,54 @@ export function PdfAnnotationPanel({
     return [...byPage.entries()].sort(([a], [b]) => a - b);
   }, [annotations]);
 
+  const activeTool = TOOLS.find((item) => item.value === tool);
+
   return (
     <aside className="pdf-annotation-panel" aria-label="PDF annotations">
       <header className="pdf-annotation-header">
         <h2>Annotations</h2>
-        <div className="pdf-annotation-tools">
-          <button
-            type="button"
-            className="ghost"
-            onClick={() => onToolChange(tool === 'note' ? 'select' : 'note')}
-            aria-pressed={tool === 'note'}
-            title="Add a note: pick this tool, then click the page"
-          >
-            Note
-          </button>
-          <button
-            type="button"
-            className="ghost"
-            onClick={() =>
-              onToolChange(tool === 'highlight' ? 'select' : 'highlight')
-            }
-            aria-pressed={tool === 'highlight'}
-            title="Highlight: pick this tool, then drag over the page"
-          >
-            Highlight
-          </button>
-          <button
-            type="button"
-            className="ghost pdf-annotation-close"
-            onClick={onClose}
-            aria-label="Close annotations"
-            title="Close annotations"
-          >
-            ✕
-          </button>
-        </div>
+        <button
+          type="button"
+          className="ghost pdf-annotation-close"
+          onClick={onClose}
+          aria-label="Close annotations"
+          title="Close annotations"
+        >
+          ✕
+        </button>
       </header>
 
-      {tool !== 'select' && (
-        <p className="pdf-annotation-hint">
-          {tool === 'note'
-            ? 'Click the page to place a note.'
-            : 'Drag across the page to highlight an area.'}
-        </p>
-      )}
+      <div className="pdf-annotation-tools-block">
+        <div
+          className="pdf-annotation-tools"
+          role="toolbar"
+          aria-label="Annotation tools"
+        >
+          {TOOLS.map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              className="ghost"
+              onClick={() =>
+                onToolChange(tool === item.value ? 'select' : item.value)
+              }
+              aria-pressed={tool === item.value}
+              title={item.title}
+            >
+              {annotationLabel(item.value)}
+            </button>
+          ))}
+        </div>
+
+        {activeTool && (
+          <p className="pdf-annotation-hint">{activeTool.hint}</p>
+        )}
+      </div>
 
       <div className="pdf-annotation-scroll">
         {groups.length === 0 && (
           <p className="pdf-annotation-empty">
-            No notes or highlights yet. Use Note or Highlight to add one.
+            No notes or markup yet. Pick a tool above, then use the page.
           </p>
         )}
 
@@ -117,7 +149,7 @@ export function PdfAnnotationPanel({
                   title={annotation.contents || annotation.kind}
                 >
                   <span className="pdf-annotation-kind">
-                    {annotation.kind === 'note' ? 'Note' : 'Highlight'}
+                    {annotationLabel(annotation.kind)}
                   </span>
                   <span className="pdf-annotation-text">
                     {annotation.contents ||

@@ -412,6 +412,7 @@ export async function runHeadless(config: HeadlessConfig) {
 
       const {
         createHighlightDraft,
+        createMarkupDraft,
         createNoteDraft,
         readPageAnnotations,
       } = await import('./lib/pdf-annotations');
@@ -443,18 +444,40 @@ export async function runHeadless(config: HeadlessConfig) {
         { x: 240, y: 110 },
       );
 
+      // Exercise the other text-markup subtypes through the same drag helper.
+      const firstPage = await first.pdf.getPage(1);
+      const firstViewport = firstPage.getViewport({ scale: 1 });
+      const markup = (
+        id: string,
+        kind: 'underline' | 'strikeout' | 'squiggly',
+        y: number,
+      ) =>
+        createMarkupDraft(
+          id,
+          firstPlan[0].key,
+          0,
+          firstViewport,
+          { x: 40, y },
+          { x: 300, y: y + 18 },
+          kind,
+        );
+      const underline = markup('underline-1', 'underline', 300);
+      const strikeout = markup('strikeout-1', 'strikeout', 340);
+      const squiggly = markup('squiggly-1', 'squiggly', 380);
+
       const firstBytes = await buildEditedPdfBytes(
         first.pdf,
         firstPlan,
         first.pdf.numPages,
         false,
-        [note, highlight],
+        [note, highlight, underline, strikeout, squiggly],
       );
       await first.task.destroy();
       await api.saveDocumentBytes(root, record.id, firstBytes);
 
       const saved = await openPdf();
       const savedAnnotations = await readPageAnnotations(saved.pdf);
+      const savedKinds = new Set(savedAnnotations.map((item) => item.kind));
       const noteSaved = savedAnnotations.some(
         (item) =>
           item.kind === 'note' &&
@@ -464,6 +487,10 @@ export async function runHeadless(config: HeadlessConfig) {
       const highlightSaved = savedAnnotations.some(
         (item) => item.kind === 'highlight' && item.page === 1,
       );
+      const markupSaved =
+        savedKinds.has('underline') &&
+        savedKinds.has('strikeout') &&
+        savedKinds.has('squiggly');
 
       // Rotate the annotated page and move it to the end. The old note, the
       // new note, and the rotation must all land on the new page index.
@@ -515,8 +542,10 @@ export async function runHeadless(config: HeadlessConfig) {
 
       report.pdfAnnotations = {
         savedCount: savedAnnotations.length,
+        savedKinds: [...savedKinds],
         noteSaved,
         highlightSaved,
+        markupSaved,
         rotationAfterMove: rotations[lastPage] ?? null,
         editedCount: editedAnnotations.length,
         noteFollowedPage: followed?.page === lastPage,
@@ -525,6 +554,7 @@ export async function runHeadless(config: HeadlessConfig) {
         annotationsSurvived:
           noteSaved &&
           highlightSaved &&
+          markupSaved &&
           rotations[lastPage] === 90 &&
           followed?.page === lastPage &&
           originalNote?.page === lastPage &&

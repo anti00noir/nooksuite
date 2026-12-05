@@ -12,10 +12,13 @@ export type PdfQuad = [
   y4: number,
 ];
 
-export type AnnotationKind = 'note' | 'highlight';
+/** Text markup annotations the viewer can create and display. */
+export type MarkupKind = 'highlight' | 'underline' | 'strikeout' | 'squiggly';
+
+export type AnnotationKind = 'note' | MarkupKind;
 
 /** The active pointer tool in the viewer. */
-export type AnnotationTool = 'select' | 'note' | 'highlight';
+export type AnnotationTool = 'select' | AnnotationKind;
 
 /** An annotation read from the PDF, in PDF user space. */
 export type PageAnnotation = {
@@ -62,14 +65,39 @@ export type NoteDraftBox = {
 };
 
 const NOTE_COLOR = '#f2c14e';
-const HIGHLIGHT_COLOR = '#ffd54a';
 
-const MARKUP_TYPES = new Set([
-  'Highlight',
-  'Underline',
-  'Squiggly',
-  'StrikeOut',
-]);
+/** Overlay colors, one per text-markup kind. */
+export const MARKUP_COLORS: Record<MarkupKind, string> = {
+  highlight: '#ffd54a',
+  underline: '#4a9eff',
+  strikeout: '#ff6b6b',
+  squiggly: '#3fcf8e',
+};
+
+export const ANNOTATION_LABELS: Record<AnnotationKind, string> = {
+  note: 'Note',
+  highlight: 'Highlight',
+  underline: 'Underline',
+  strikeout: 'Strikeout',
+  squiggly: 'Squiggly',
+};
+
+/** PDF annotation subtype names, keyed by viewer kind. */
+const KIND_TO_SUBTYPE: Record<AnnotationKind, string> = {
+  note: 'Text',
+  highlight: 'Highlight',
+  underline: 'Underline',
+  strikeout: 'StrikeOut',
+  squiggly: 'Squiggly',
+};
+
+const SUBTYPE_TO_KIND: Record<string, AnnotationKind> = {
+  Text: 'note',
+  Highlight: 'highlight',
+  Underline: 'underline',
+  StrikeOut: 'strikeout',
+  Squiggly: 'squiggly',
+};
 
 type AnnotationData = {
   id?: string;
@@ -120,10 +148,23 @@ function quadsFromData(data: AnnotationData): PdfQuad[] {
   return quads;
 }
 
-function cssColor(color: ArrayLike<number> | null | undefined): string {
-  if (!color || color.length < 3) return NOTE_COLOR;
+function cssColor(
+  color: ArrayLike<number> | null | undefined,
+  fallback: string,
+): string {
+  if (!color || color.length < 3) return fallback;
   const [red, green, blue] = Array.from(color);
   return `rgb(${Math.round(red)} ${Math.round(green)} ${Math.round(blue)})`;
+}
+
+/** The PDF `/Subtype` name for an annotation kind. */
+export function annotationSubtype(kind: AnnotationKind): string {
+  return KIND_TO_SUBTYPE[kind];
+}
+
+/** Display label for an annotation kind. */
+export function annotationLabel(kind: AnnotationKind): string {
+  return ANNOTATION_LABELS[kind];
 }
 
 function textOf(value: string | undefined): string {
@@ -153,11 +194,11 @@ export async function readPageAnnotations(
   perPage.forEach((pageAnnotations, pageIndex) => {
     for (const data of pageAnnotations) {
       const subtype = data.subtype;
-      const isNote = subtype === 'Text';
-      const isMarkup = !!subtype && MARKUP_TYPES.has(subtype);
-      if (!isNote && !isMarkup) continue;
+      const kind = subtype ? SUBTYPE_TO_KIND[subtype] : undefined;
+      if (!kind) continue;
 
-      const quads = isMarkup ? quadsFromData(data) : [];
+      const isNote = kind === 'note';
+      const quads = isNote ? [] : quadsFromData(data);
       const rect = rectFromPdf(data.rect);
       const rects = quads.length > 0
         ? quads.map(quadToRect)
@@ -169,13 +210,15 @@ export async function readPageAnnotations(
 
       annotations.push({
         id: data.id ?? `${subtype}-${pageIndex}-${annotations.length}`,
-        kind: isNote ? 'note' : 'highlight',
+        kind,
         page: pageIndex,
         rects,
         quads,
         contents: textOf(data.contentsObj?.str) || textOf(data.contents),
         title: textOf(data.titleObj?.str),
-        color: isNote ? NOTE_COLOR : cssColor(data.color),
+        color: isNote
+          ? NOTE_COLOR
+          : cssColor(data.color, MARKUP_COLORS[kind]),
         draft: false,
       });
     }
@@ -205,17 +248,18 @@ export function createNoteDraft(
 }
 
 /**
- * Build a highlight draft from a drag in viewport space.
+ * Build a text-markup draft from a drag in viewport space.
  *
  * Converting each corner separately keeps the quad correct on rotated pages.
  */
-export function createHighlightDraft(
+export function createMarkupDraft(
   id: string,
   entryKey: string,
   page: number,
   viewport: PageViewport,
   start: { x: number; y: number },
   end: { x: number; y: number },
+  kind: MarkupKind = 'highlight',
 ): AnnotationDraft {
   const topLeft = viewport.convertToPdfPoint(
     Math.min(start.x, end.x),
@@ -249,12 +293,24 @@ export function createHighlightDraft(
     id,
     entryKey,
     page,
-    kind: 'highlight',
+    kind,
     rects: [quadToRect(quad)],
     quads: [quad],
     contents: '',
-    color: HIGHLIGHT_COLOR,
+    color: MARKUP_COLORS[kind],
   };
+}
+
+/** Build a highlight draft; kept as a named shorthand for existing callers. */
+export function createHighlightDraft(
+  id: string,
+  entryKey: string,
+  page: number,
+  viewport: PageViewport,
+  start: { x: number; y: number },
+  end: { x: number; y: number },
+): AnnotationDraft {
+  return createMarkupDraft(id, entryKey, page, viewport, start, end);
 }
 
 /** Convert a PDF-space rect to CSS pixels inside a rendered page. */
@@ -292,6 +348,62 @@ export function quadToSvgPoints(
     );
     points.push(`${x},${y}`);
   }
+  return points.join(' ');
+}
+
+export type ViewportLine = {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+};
+
+function lerp(from: number, to: number, t: number): number {
+  return from + (to - from) * t;
+}
+
+/**
+ * A line across a quad at `position`, where 0 is the top edge and 1 the bottom.
+ *
+ * Underlines use the bottom edge and strikeouts use the middle; converting the
+ * endpoints through the viewport keeps the line aligned on rotated pages.
+ */
+export function quadToViewportLine(
+  viewport: PageViewport,
+  quad: PdfQuad,
+  position: number,
+): ViewportLine {
+  const leftX = lerp(quad[0], quad[4], position);
+  const leftY = lerp(quad[1], quad[5], position);
+  const rightX = lerp(quad[2], quad[6], position);
+  const rightY = lerp(quad[3], quad[7], position);
+  const [x1, y1] = viewport.convertToViewportPoint(leftX, leftY);
+  const [x2, y2] = viewport.convertToViewportPoint(rightX, rightY);
+  return { x1, y1, x2, y2 };
+}
+
+/** SVG points for a small wave along a viewport-space line. */
+export function squigglyPoints(line: ViewportLine): string {
+  const dx = line.x2 - line.x1;
+  const dy = line.y2 - line.y1;
+  const length = Math.hypot(dx, dy);
+  if (length < 1) return `${line.x1},${line.y1} ${line.x2},${line.y2}`;
+
+  const nx = -dy / length;
+  const ny = dx / length;
+  const amplitude = Math.min(3, Math.max(1.5, length / 40));
+  const waves = Math.max(2, Math.round(length / 14));
+  const steps = waves * 2;
+  const points: string[] = [];
+
+  for (let index = 0; index <= steps; index += 1) {
+    const t = index / steps;
+    const offset = Math.sin(t * Math.PI * 2 * waves) * amplitude;
+    points.push(
+      `${line.x1 + dx * t + nx * offset},${line.y1 + dy * t + ny * offset}`,
+    );
+  }
+
   return points.join(' ');
 }
 

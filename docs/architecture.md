@@ -212,15 +212,16 @@ than another branch in the viewer.
   `annotationStorage`, and only fields that differ from the saved baseline are
   written. An annotation panel lists notes and text-markup annotations grouped
   by page. The viewer renders the page to a bare canvas, so it draws notes and
-  highlights itself in an HTML/SVG overlay: a Note tool places a comment at a
-  PDF-space point, and a Highlight tool turns a drag into a `QuadPoints` quad.
+  text markup itself in an HTML/SVG overlay: a Note tool places a comment at a
+  PDF-space point, and Highlight, Underline, Strikeout, and Squiggly tools turn
+  a drag into a `QuadPoints` quad.
   Drafts are keyed by page-plan entry, so they follow their page through
   reordering and duplication. Saving uses pdf.js: an unchanged page plan goes
   through `saveDocument()`, which writes an incremental update and keeps every
   catalog entry intact. A changed plan first bakes pending form values, rebuilds
   the page tree with `extractPages()`, then uses pdf-lib to restore the `Parent`
   links between fields and widgets, bake extra rotations, and write pending
-  notes and highlights. `extractPages()` keeps acroforms and outlines that
+  notes and text markup. `extractPages()` keeps acroforms and outlines that
   `copyPages` dropped, but it drops field parents and cannot rotate. Export
   writes the same bytes to the chosen destination without changing the library.
   **Split** creates new library documents from the current page order, either one
@@ -265,15 +266,15 @@ The window close request is intercepted: the latest buffer is flushed to a draft
 first, then a native prompt asks whether to close.
 
 PDF form filling covers AcroForm text, checkbox, radio, and choice widgets on
-the pages included in the plan. Annotations cover sticky notes and highlight
-markup; existing notes and highlight-family annotations (highlight, underline,
-squiggly, strikeout) are read back and shown, but saved annotations cannot be
-edited or deleted yet. Ink, free-text boxes, replies, and other annotation types
-are not created. XFA forms and signature fields are not supported. When a page
-is duplicated, its widgets and its already-saved annotations are presented on
-the first copy only, even though the rewritten PDF contains both copies. Page
-edits rebuild the document through pdf.js, so catalog features that
-`extractPages()` does not copy can still be lost; flattening is not offered.
+the pages included in the plan. Annotations cover sticky notes and text markup
+(highlight, underline, strikeout, and squiggly); existing notes and markup are
+read back and shown, but saved annotations cannot be edited or deleted yet. Ink,
+free-text boxes, replies, and other annotation types are not created. XFA forms
+and signature fields are not supported. When a page is duplicated, its widgets
+and its already-saved annotations are presented on the first copy only, even
+though the rewritten PDF contains both copies. Page edits rebuild the document
+through pdf.js, so catalog features that `extractPages()` does not copy can
+still be lost; flattening is not offered.
 
 The editor, PDF viewer, Markdown renderer, and HTML preview are lazy-loaded; the
 library screen boots without them. Editor language packages load per document.

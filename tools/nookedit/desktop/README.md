@@ -4,7 +4,7 @@ Native document app built with Tauri 2, React, and TypeScript. Text and Markdown
 get a CodeMirror editor (with a Markdown preview) that preserves their encoding,
 line endings, and BOM; code and config files get syntax highlighting; HTML gets
 a sandboxed preview; CSV and TSV get a read-only table view. PDFs get a pdf.js
-viewer with page operations, AcroForm filling, note/highlight annotations, and
+viewer with page operations, AcroForm filling, note and text-markup annotations, and
 merge/split tools; images can be rotated and flipped on export; DOCX, ODT, and
 XLSX get read-only previews; and every format can be exported.
 
@@ -57,8 +57,9 @@ fallback used by NookBin.
      fit-page. The Pages view shows thumbnails and lets you rotate, reorder,
      duplicate, and delete pages, with Undo and Revert. The Form panel fills
      text, checkbox, radio, and dropdown widgets. The Annotations panel lists
-     notes and highlights; the Note tool places a comment and the Highlight tool
-     marks a dragged area. Save rewrites the PDF; Export writes the edited copy
+     notes and text markup; the Note tool places a comment, and the Highlight,
+     Underline, Strikeout, and Squiggly tools mark a dragged area. Save
+     rewrites the PDF; Export writes the edited copy
      without changing the library. **Split** creates new library documents from
      the current pages, either one per page or one range, and leaves the
      original untouched.
@@ -110,9 +111,9 @@ Saving uses pdf.js rather than pdf-lib: an unchanged page plan writes an
 incremental update, while a page edit rebuilds the page tree with
 `extractPages()`, which preserves acroforms and outlines. Pending form values
 are baked first, and pdf-lib restores field parent links, bakes extra page
-rotations, and writes pending notes and highlights afterwards. XFA forms and
+rotations, and writes pending notes and text markup afterwards. XFA forms and
 signature fields are not supported yet. Saved annotations can be read and
-reverted but not edited or deleted, and ink/underline/strikeout markup is not
+reverted but not edited or deleted, and ink and free-text annotations are not
 created. Duplicated pages show their widgets and saved annotations on the first
 copy only.
 
@@ -197,8 +198,9 @@ The script also sets `NOOKEDIT_HEADLESS_LIBRARY_ROOT` and
 - fills a real AcroForm (text, multiline text, checkbox, radio, dropdown),
   saves it, then rotates a page, edits a field, and adds a note in one save to
   confirm the values, rotation, and annotation all survive,
-- adds a note and a highlight, saves them, then rotates and moves the annotated
-  page in one save to confirm the annotations and rotation follow the page,
+- adds a note plus highlight, underline, strikeout, and squiggly markup, saves
+  them, then rotates and moves the annotated page in one save to confirm the
+  annotations and rotation follow the page,
 - splits the PDF fixture into a single page and a two-page part, imports one part
   through the raw-bytes command, merges both parts, and counts the pages,
 - renders generated DOCX, ODT, and XLSX fixtures and checks the text, lists,

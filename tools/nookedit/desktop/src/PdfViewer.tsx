@@ -48,14 +48,18 @@ import { hasOpenDialog } from './lib/keyboard';
 import { pdfjs } from './lib/pdf';
 import { splitPdfBytes, type PageRange } from './lib/pdf-compose';
 import {
-  createHighlightDraft,
+  createMarkupDraft,
   createNoteDraft,
+  MARKUP_COLORS,
   quadToSvgPoints,
+  quadToViewportLine,
   readPageAnnotations,
   rectToViewport,
+  squigglyPoints,
   type AnnotationDraft,
   type AnnotationTool,
   type DisplayAnnotation,
+  type MarkupKind,
   type PageAnnotation,
 } from './lib/pdf-annotations';
 import {
@@ -616,7 +620,8 @@ export function PdfViewer({
     setTool('select');
   }
 
-  function addHighlight(
+  function addMarkup(
+    kind: MarkupKind,
     start: { x: number; y: number },
     end: { x: number; y: number },
   ) {
@@ -625,13 +630,14 @@ export function PdfViewer({
     const id = nextAnnotationId();
     setDrafts((current) => [
       ...current,
-      createHighlightDraft(
+      createMarkupDraft(
         id,
         entry.key,
         entry.source,
         viewport,
         start,
         end,
+        kind,
       ),
     ]);
     setSelectedId(id);
@@ -910,7 +916,7 @@ export function PdfViewer({
                     tool={tool}
                     selectedId={selectedId}
                     onAddNote={addNote}
-                    onAddHighlight={addHighlight}
+                    onAddMarkup={addMarkup}
                     onSelect={setSelectedId}
                   />
                 )}
@@ -967,7 +973,8 @@ type AnnotationLayerProps = {
   tool: AnnotationTool;
   selectedId: string | null;
   onAddNote: (point: [number, number]) => void;
-  onAddHighlight: (
+  onAddMarkup: (
+    kind: MarkupKind,
     start: { x: number; y: number },
     end: { x: number; y: number },
   ) => void;
@@ -980,7 +987,7 @@ function AnnotationLayer({
   tool,
   selectedId,
   onAddNote,
-  onAddHighlight,
+  onAddMarkup,
   onSelect,
 }: AnnotationLayerProps) {
   const [drag, setDrag] = useState<{
@@ -1007,7 +1014,7 @@ function AnnotationLayer({
       return;
     }
 
-    if (tool === 'highlight') {
+    if (tool !== 'select') {
       event.preventDefault();
       event.currentTarget.setPointerCapture(event.pointerId);
       setDrag({ start: point, end: point });
@@ -1023,7 +1030,7 @@ function AnnotationLayer({
   }
 
   function handlePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
-    if (!drag) return;
+    if (!drag || tool === 'select' || tool === 'note') return;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
@@ -1036,7 +1043,7 @@ function AnnotationLayer({
       Math.abs(end.x - start.x) >= 4 ||
       Math.abs(end.y - start.y) >= 4
     ) {
-      onAddHighlight(start, end);
+      onAddMarkup(tool, start, end);
     }
   }
 
@@ -1049,6 +1056,41 @@ function AnnotationLayer({
         height: Math.abs(drag.end.y - drag.start.y),
       }
     : null;
+  const dragLine = dragRect
+    ? {
+        x1: dragRect.left,
+        y1:
+          dragRect.top +
+          (tool === 'strikeout' ? dragRect.height / 2 : dragRect.height),
+        x2: dragRect.left + dragRect.width,
+        y2:
+          dragRect.top +
+          (tool === 'strikeout' ? dragRect.height / 2 : dragRect.height),
+      }
+    : null;
+
+  function markupLines(annotation: DisplayAnnotation) {
+    if (annotation.quads.length > 0) {
+      const position = annotation.kind === 'strikeout' ? 0.5 : 1;
+      return annotation.quads.map((quad) =>
+        quadToViewportLine(viewport, quad, position),
+      );
+    }
+
+    return annotation.rects.map((rect) => {
+      const box = rectToViewport(viewport, rect);
+      const y =
+        annotation.kind === 'strikeout'
+          ? box.top + box.height / 2
+          : box.top + box.height;
+      return {
+        x1: box.left,
+        y1: y,
+        x2: box.left + box.width,
+        y2: y,
+      };
+    });
+  }
 
   return (
     <div
@@ -1065,38 +1107,67 @@ function AnnotationLayer({
         aria-hidden="true"
       >
         {annotations.map((annotation) => {
-          if (annotation.kind !== 'highlight') return null;
+          if (annotation.kind === 'note') return null;
           const selected = annotation.id === selectedId;
+          const className = [
+            'pdf-annotation-markup',
+            selected ? 'is-selected' : '',
+          ]
+            .filter(Boolean)
+            .join(' ');
 
-          if (annotation.quads.length > 0) {
-            return annotation.quads.map((quad, index) => (
-              <polygon
-                key={`${annotation.id}-${index}`}
-                points={quadToSvgPoints(viewport, quad)}
-                fill={annotation.color}
-                className={selected ? 'is-selected' : undefined}
-              />
-            ));
+          if (annotation.kind === 'highlight') {
+            if (annotation.quads.length > 0) {
+              return annotation.quads.map((quad, index) => (
+                <polygon
+                  key={`${annotation.id}-${index}`}
+                  points={quadToSvgPoints(viewport, quad)}
+                  fill={annotation.color}
+                  className={className}
+                />
+              ));
+            }
+
+            return annotation.rects.map((rect, index) => {
+              const box = rectToViewport(viewport, rect);
+              return (
+                <rect
+                  key={`${annotation.id}-${index}`}
+                  x={box.left}
+                  y={box.top}
+                  width={box.width}
+                  height={box.height}
+                  rx={2}
+                  fill={annotation.color}
+                  className={className}
+                />
+              );
+            });
           }
 
-          return annotation.rects.map((rect, index) => {
-            const box = rectToViewport(viewport, rect);
-            return (
-              <rect
+          return markupLines(annotation).map((line, index) =>
+            annotation.kind === 'squiggly' ? (
+              <polyline
                 key={`${annotation.id}-${index}`}
-                x={box.left}
-                y={box.top}
-                width={box.width}
-                height={box.height}
-                rx={2}
-                fill={annotation.color}
-                className={selected ? 'is-selected' : undefined}
+                points={squigglyPoints(line)}
+                stroke={annotation.color}
+                className={className}
               />
-            );
-          });
+            ) : (
+              <line
+                key={`${annotation.id}-${index}`}
+                x1={line.x1}
+                y1={line.y1}
+                x2={line.x2}
+                y2={line.y2}
+                stroke={annotation.color}
+                className={className}
+              />
+            ),
+          );
         })}
 
-        {dragRect && (
+        {dragRect && tool === 'highlight' && (
           <rect
             className="pdf-annotation-drag"
             x={dragRect.left}
@@ -1106,6 +1177,27 @@ function AnnotationLayer({
             rx={2}
           />
         )}
+
+        {dragLine &&
+          (tool === 'underline' ||
+            tool === 'strikeout' ||
+            tool === 'squiggly') &&
+          (tool === 'squiggly' ? (
+            <polyline
+              className="pdf-annotation-drag-line"
+              points={squigglyPoints(dragLine)}
+              style={{ stroke: MARKUP_COLORS[tool] }}
+            />
+          ) : (
+            <line
+              className="pdf-annotation-drag-line"
+              x1={dragLine.x1}
+              y1={dragLine.y1}
+              x2={dragLine.x2}
+              y2={dragLine.y2}
+              style={{ stroke: MARKUP_COLORS[tool] }}
+            />
+          ))}
       </svg>
 
       {annotations.map((annotation) => {

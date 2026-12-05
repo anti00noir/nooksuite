@@ -1,6 +1,6 @@
 # Deferred work
 
-Last updated: 2026-12-04
+Last updated: 2026-12-05
 
 The NookEdit UI/UX rollout (foundation, shared shell, library workspace, and
 keyboard/navigation polish) is complete. This file records the work that was
@@ -21,11 +21,11 @@ intentionally deferred or remains a known limitation.
 - **No text editing or reflow.** The PDF scope is viewing, page operations,
   forms, and annotations.
 - **Forms.** XFA forms and signature fields are not supported.
-- **New annotations.** Only sticky notes and highlights are created. Ink,
-  underline, strikeout, squiggly, free-text boxes, replies, and other
+- **New annotations.** Sticky notes and text markup (highlight, underline,
+  strikeout, and squiggly) are created. Ink, free-text boxes, replies, and other
   annotation types are not created.
-- **Saved annotations.** Existing notes and highlight-family annotations are
-  read and displayed, but saved annotations cannot be edited or deleted.
+- **Saved annotations.** Existing notes and text markup are read and displayed,
+  but saved annotations cannot be edited or deleted.
 - **Duplicated pages.** Widgets and already-saved annotations appear on the
   first copy only, even though both copies are in the rewritten PDF.
 - **Page-tree rebuilds.** Page edits rebuild through pdf.js `extractPages()`.
