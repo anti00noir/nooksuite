@@ -5,10 +5,17 @@ import type {
 } from 'pdfjs-dist';
 import type {
   PDFArray,
+  PDFDict,
   PDFDocument,
+  PDFName,
   PDFRef,
 } from 'pdf-lib';
-import type { AnnotationDraft } from './pdf-annotations';
+import type {
+  AnnotationDraft,
+  AnnotationKind,
+  PdfQuad,
+  PdfRect,
+} from './pdf-annotations';
 import { annotationSubtype, colorToRgb } from './pdf-annotations';
 import { pdfjs } from './pdf';
 
@@ -26,6 +33,28 @@ export type PageEntry = {
 };
 
 export type PagePlan = PageEntry[];
+
+/**
+ * A pending edit or deletion for an annotation already stored in the PDF.
+ *
+ * id, geometry, and the original contents/title are used to find the matching
+ * annotation after the PDF has been rewritten, because pdf.js exposes annotation
+ * references that do not survive saveDocument() or extractPages().
+ */
+export type SavedAnnotationChange = {
+  id: string;
+  /** Zero-based page index in the source PDF. */
+  page: number;
+  kind: AnnotationKind;
+  rects: PdfRect[];
+  quads: PdfQuad[];
+  /** Contents before the change. */
+  contents: string;
+  title: string;
+  deleted: boolean;
+  /** Contents to write when the annotation is not being deleted. */
+  nextContents: string;
+};
 
 export type PlanState = {
   plan: PagePlan;
@@ -168,6 +197,7 @@ export async function buildEditedPdfBytes(
   sourcePageCount: number,
   hasFormFields = false,
   annotations: AnnotationDraft[] = [],
+  savedChanges: SavedAnnotationChange[] = [],
 ): Promise<Uint8Array> {
   if (plan.length === 0) {
     throw new Error('A PDF must keep at least one page.');
@@ -175,8 +205,14 @@ export async function buildEditedPdfBytes(
 
   if (isIdentityPlan(plan, sourcePageCount)) {
     const bytes = await pdf.saveDocument();
-    if (annotations.length === 0) return bytes;
-    return finalizeExtractedBytes(bytes, plan, false, annotations);
+    if (annotations.length === 0 && savedChanges.length === 0) return bytes;
+    return finalizeExtractedBytes(
+      bytes,
+      plan,
+      false,
+      annotations,
+      savedChanges,
+    );
   }
 
   let source = pdf;
@@ -208,7 +244,13 @@ export async function buildEditedPdfBytes(
       throw new Error('Could not rebuild the PDF with the edited pages.');
     }
 
-    return finalizeExtractedBytes(bytes, plan, hasFormFields, annotations);
+    return finalizeExtractedBytes(
+      bytes,
+      plan,
+      hasFormFields,
+      annotations,
+      savedChanges,
+    );
   } finally {
     await baked?.destroy();
   }
@@ -219,17 +261,30 @@ async function finalizeExtractedBytes(
   plan: PagePlan,
   hasFormFields: boolean,
   annotations: AnnotationDraft[],
+  savedChanges: SavedAnnotationChange[],
 ): Promise<Uint8Array> {
   const needsRotation = plan.some((entry) => entry.rotation !== 0);
   const needsAnnotations = annotations.length > 0;
-  if (!needsRotation && !hasFormFields && !needsAnnotations) return bytes;
+  const needsSavedChanges = savedChanges.length > 0;
+  if (
+    !needsRotation &&
+    !hasFormFields &&
+    !needsAnnotations &&
+    !needsSavedChanges
+  ) {
+    return bytes;
+  }
 
   // pdf-lib is only needed for page edits that rotate pages, touch a form, or
-  // add annotations, so keep it out of the viewer's initial chunk.
+  // change annotations, so keep it out of the viewer's initial chunk.
   const pdfLib = await import('pdf-lib');
   const document = await pdfLib.PDFDocument.load(bytes);
 
   if (hasFormFields) restoreFieldParents(document, pdfLib);
+
+  if (needsSavedChanges) {
+    applySavedAnnotationChanges(document, plan, savedChanges, pdfLib);
+  }
 
   if (needsRotation) {
     document.getPages().forEach((page, index) => {
@@ -290,6 +345,224 @@ function pdfDate(date: Date): string {
     `${pad(date.getUTCDate())}${pad(date.getUTCHours())}` +
     `${pad(date.getUTCMinutes())}${pad(date.getUTCSeconds())}Z`
   );
+}
+
+function sameNumber(a: number, b: number): boolean {
+  return Math.abs(a - b) <= 0.5;
+}
+
+function sameRect(a: PdfRect, b: PdfRect, tolerance = 0.5): boolean {
+  return (
+    Math.abs(a[0] - b[0]) <= tolerance &&
+    Math.abs(a[1] - b[1]) <= tolerance &&
+    Math.abs(a[2] - b[2]) <= tolerance &&
+    Math.abs(a[3] - b[3]) <= tolerance
+  );
+}
+
+function quadCorners(quad: PdfQuad): Array<[number, number]> {
+  const corners: Array<[number, number]> = [];
+  for (let index = 0; index < 8; index += 2) {
+    corners.push([quad[index], quad[index + 1]]);
+  }
+  return corners.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+}
+
+function sameQuad(a: PdfQuad, b: PdfQuad): boolean {
+  const left = quadCorners(a);
+  const right = quadCorners(b);
+  return left.every(
+    ([x, y], index) =>
+      sameNumber(x, right[index][0]) && sameNumber(y, right[index][1]),
+  );
+}
+
+function textValue(
+  dict: PDFDict,
+  key: PDFName,
+  pdfLib: typeof import('pdf-lib'),
+): string {
+  const value = dict.lookupMaybe(
+    key,
+    pdfLib.PDFString,
+    pdfLib.PDFHexString,
+  );
+  return value?.decodeText() ?? '';
+}
+
+function numbersOf(
+  array: PDFArray,
+  start: number,
+  count: number,
+  pdfLib: typeof import('pdf-lib'),
+): number[] | null {
+  const values: number[] = [];
+  for (let offset = 0; offset < count; offset += 1) {
+    const value = array.lookupMaybe(start + offset, pdfLib.PDFNumber);
+    if (!value) return null;
+    values.push(value.asNumber());
+  }
+  return values;
+}
+
+function quadPointsOf(
+  dict: PDFDict,
+  pdfLib: typeof import('pdf-lib'),
+): PdfQuad[] {
+  const array = dict.lookupMaybe(
+    pdfLib.PDFName.of('QuadPoints'),
+    pdfLib.PDFArray,
+  );
+  if (!array) return [];
+
+  const quads: PdfQuad[] = [];
+  for (let index = 0; index + 7 < array.size(); index += 8) {
+    const values = numbersOf(array, index, 8, pdfLib);
+    if (!values) break;
+    quads.push(values as PdfQuad);
+  }
+  return quads;
+}
+
+function rectOf(
+  dict: PDFDict,
+  pdfLib: typeof import('pdf-lib'),
+): PdfRect | null {
+  const array = dict.lookupMaybe(pdfLib.PDFName.of('Rect'), pdfLib.PDFArray);
+  if (!array) return null;
+
+  const values = numbersOf(array, 0, 4, pdfLib);
+  if (!values) return null;
+
+  const x = Math.min(values[0], values[2]);
+  const y = Math.min(values[1], values[3]);
+  return [
+    x,
+    y,
+    Math.abs(values[2] - values[0]),
+    Math.abs(values[3] - values[1]),
+  ];
+}
+
+/**
+ * Compare a dictionary with the annotation that was read from the source.
+ *
+ * Subtype is checked by the caller. Text is skipped in the fallback pass
+ * because different PDF string encodings can decode the same text differently.
+ */
+function annotationMatches(
+  dict: PDFDict,
+  change: SavedAnnotationChange,
+  pdfLib: typeof import('pdf-lib'),
+  ignoreText: boolean,
+): boolean {
+  const { PDFName } = pdfLib;
+
+  if (!ignoreText) {
+    if (textValue(dict, PDFName.of('Contents'), pdfLib) !== change.contents) {
+      return false;
+    }
+    if (textValue(dict, PDFName.of('T'), pdfLib) !== change.title) {
+      return false;
+    }
+  }
+
+  if (change.quads.length > 0) {
+    const quads = quadPointsOf(dict, pdfLib);
+    if (quads.length !== change.quads.length) return false;
+    return change.quads.every((quad, index) => sameQuad(quad, quads[index]));
+  }
+
+  const rect = rectOf(dict, pdfLib);
+  if (!rect) return false;
+  // pdf.js expands a note's Rect by its border and padding, so notes never
+  // match their stored rectangle exactly. Allow a few points for that.
+  const tolerance = change.kind === 'note' ? 4 : 0.5;
+  return change.rects.some((candidate) =>
+    sameRect(candidate, rect, tolerance),
+  );
+}
+
+/**
+ * Apply content edits and deletions to annotations already in the PDF.
+ *
+ * The source page is mapped through the plan, so changes follow reordered or
+ * duplicated pages. Matching uses the annotation subtype and geometry first,
+ * then original contents and title, then geometry alone as a fallback.
+ */
+function applySavedAnnotationChanges(
+  document: PDFDocument,
+  plan: PagePlan,
+  changes: SavedAnnotationChange[],
+  pdfLib: typeof import('pdf-lib'),
+): void {
+  const { PDFArray, PDFDict, PDFHexString, PDFName, PDFRef } = pdfLib;
+  const modified = PDFHexString.fromText(pdfDate(new Date()));
+
+  for (const change of changes) {
+    const subtype = annotationSubtype(change.kind);
+
+    for (let pageIndex = 0; pageIndex < plan.length; pageIndex += 1) {
+      if (plan[pageIndex].source !== change.page) continue;
+
+      const annots = document
+        .getPage(pageIndex)
+        .node.lookupMaybe(PDFName.of('Annots'), PDFArray);
+      if (!annots) continue;
+
+      let targetIndex = -1;
+      let targetDict: PDFDict | null = null;
+
+      for (const ignoreText of [false, true]) {
+        for (let index = 0; index < annots.size(); index += 1) {
+          const entry = annots.get(index);
+          const dict =
+            entry instanceof PDFRef
+              ? document.context.lookupMaybe(entry, PDFDict)
+              : entry instanceof PDFDict
+                ? entry
+                : undefined;
+          if (!dict) continue;
+
+          const entrySubtype = dict
+            .lookupMaybe(PDFName.of('Subtype'), PDFName)
+            ?.decodeText();
+          if (entrySubtype !== subtype) continue;
+          if (!annotationMatches(dict, change, pdfLib, ignoreText)) continue;
+
+          targetIndex = index;
+          targetDict = dict;
+          break;
+        }
+        if (targetDict) break;
+      }
+
+      if (!targetDict || targetIndex < 0) continue;
+
+      if (!change.deleted) {
+        if (change.nextContents) {
+          targetDict.set(
+            PDFName.of('Contents'),
+            PDFHexString.fromText(change.nextContents),
+          );
+        } else {
+          targetDict.delete(PDFName.of('Contents'));
+        }
+        targetDict.set(PDFName.of('M'), modified);
+        continue;
+      }
+
+      const targetEntry = annots.get(targetIndex);
+      const popup = targetDict.lookupMaybe(PDFName.of('Popup'), PDFRef);
+      if (popup) {
+        const popupIndex = annots.indexOf(popup);
+        if (popupIndex !== undefined) annots.remove(popupIndex);
+      }
+
+      const currentIndex = annots.indexOf(targetEntry);
+      if (currentIndex !== undefined) annots.remove(currentIndex);
+    }
+  }
 }
 
 /**

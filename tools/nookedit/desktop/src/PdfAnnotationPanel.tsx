@@ -15,6 +15,8 @@ type Props = {
   onSelect: (annotation: DisplayAnnotation) => void;
   onRemoveDraft: (id: string) => void;
   onChangeDraft: (id: string, contents: string) => void;
+  onRemoveSaved: (id: string) => void;
+  onChangeSaved: (id: string, contents: string) => void;
   onClose: () => void;
 };
 
@@ -59,6 +61,8 @@ export function PdfAnnotationPanel({
   onSelect,
   onRemoveDraft,
   onChangeDraft,
+  onRemoveSaved,
+  onChangeSaved,
   onClose,
 }: Props) {
   const groups = useMemo(() => {
@@ -162,35 +166,54 @@ export function PdfAnnotationPanel({
                       {annotation.title}
                     </span>
                   )}
-                  {annotation.draft && (
+                  {annotation.draft ? (
                     <span className="pdf-annotation-draft">Unsaved</span>
+                  ) : (
+                    annotation.edited && (
+                      <span className="pdf-annotation-edited">Edited</span>
+                    )
                   )}
                 </button>
 
-                {annotation.draft && (
-                  <button
-                    type="button"
-                    className="ghost danger pdf-annotation-remove"
-                    onClick={() => onRemoveDraft(annotation.id)}
-                    aria-label="Remove draft annotation"
-                    title="Remove this unsaved annotation"
-                  >
-                    ✕
-                  </button>
-                )}
+                <button
+                  type="button"
+                  className="ghost danger pdf-annotation-remove"
+                  onClick={() =>
+                    annotation.draft
+                      ? onRemoveDraft(annotation.id)
+                      : onRemoveSaved(annotation.id)
+                  }
+                  aria-label={
+                    annotation.draft
+                      ? 'Remove draft annotation'
+                      : 'Delete annotation'
+                  }
+                  title={
+                    annotation.draft
+                      ? 'Remove this unsaved annotation'
+                      : 'Delete this annotation when the PDF is saved'
+                  }
+                >
+                  ✕
+                </button>
 
-                {annotation.draft && annotation.kind === 'note' && (
-                  <textarea
-                    className="pdf-annotation-note-input"
-                    value={annotation.contents}
-                    onChange={(event) =>
-                      onChangeDraft(annotation.id, event.target.value)
-                    }
-                    placeholder="Write a note…"
-                    rows={2}
-                    autoFocus={annotation.id === selectedId}
-                  />
-                )}
+                {(annotation.draft || annotation.id === selectedId) &&
+                  annotation.kind === 'note' && (
+                    <textarea
+                      className="pdf-annotation-note-input"
+                      value={annotation.contents}
+                      onChange={(event) =>
+                        annotation.draft
+                          ? onChangeDraft(annotation.id, event.target.value)
+                          : onChangeSaved(annotation.id, event.target.value)
+                      }
+                      placeholder="Write a note…"
+                      rows={2}
+                      autoFocus={
+                        annotation.draft && annotation.id === selectedId
+                      }
+                    />
+                  )}
               </div>
             ))}
           </section>

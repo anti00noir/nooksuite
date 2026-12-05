@@ -1798,7 +1798,8 @@ button.back {
 }
 
 .pdf-annotation-author,
-.pdf-annotation-draft {
+.pdf-annotation-draft,
+.pdf-annotation-edited {
   color: var(--muted);
   font-size: 10px;
 }

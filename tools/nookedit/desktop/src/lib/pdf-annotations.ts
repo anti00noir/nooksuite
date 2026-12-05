@@ -54,6 +54,8 @@ export type DisplayAnnotation = PageAnnotation & {
   /** Zero-based page index in the current plan. */
   page: number;
   entryKey?: string;
+  /** True when the saved annotation has unsaved content changes. */
+  edited?: boolean;
 };
 
 /** A note draft and the CSS box where its icon should appear. */

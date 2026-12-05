@@ -79,6 +79,7 @@ import {
   pageRotation,
   planReducer,
   type PageEntry,
+  type SavedAnnotationChange,
 } from './lib/pdf-pages';
 
 const MIN_SCALE = 0.25;
@@ -88,6 +89,24 @@ const MAX_SCALE = 4;
 const PAGE_PADDING = 2;
 const THUMB_MAX_WIDTH = 132;
 const THUMB_MAX_HEIGHT = 176;
+
+function toSavedChange(
+  annotation: PageAnnotation,
+  deleted: boolean,
+  nextContents: string,
+): SavedAnnotationChange {
+  return {
+    id: annotation.id,
+    page: annotation.page,
+    kind: annotation.kind,
+    rects: annotation.rects,
+    quads: annotation.quads,
+    contents: annotation.contents,
+    title: annotation.title,
+    deleted,
+    nextContents,
+  };
+}
 
 export type PdfViewerHandle = {
   isDirty: () => boolean;
@@ -146,6 +165,8 @@ export function PdfViewer({
   const [showForm, setShowForm] = useState(false);
   const [annotations, setAnnotations] = useState<PageAnnotation[]>([]);
   const [drafts, setDrafts] = useState<AnnotationDraft[]>([]);
+  const [savedEdits, setSavedEdits] = useState<Record<string, string>>({});
+  const [removedSaved, setRemovedSaved] = useState<string[]>([]);
   const [tool, setTool] = useState<AnnotationTool>('select');
   const [showAnnotations, setShowAnnotations] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -161,7 +182,26 @@ export function PdfViewer({
   const plan = planState.plan;
   const planDirty = !isIdentityPlan(plan, sourcePageCount);
   const formDirty = !formValuesEqual(formValues, savedFormValues);
-  const annotationDirty = drafts.length > 0;
+  const savedChanges = useMemo<SavedAnnotationChange[]>(() => {
+    const changes: SavedAnnotationChange[] = [];
+    const removed = new Set(removedSaved);
+
+    for (const annotation of annotations) {
+      if (removed.has(annotation.id)) {
+        changes.push(toSavedChange(annotation, true, annotation.contents));
+      } else if (
+        savedEdits[annotation.id] !== undefined &&
+        savedEdits[annotation.id] !== annotation.contents
+      ) {
+        changes.push(
+          toSavedChange(annotation, false, savedEdits[annotation.id]),
+        );
+      }
+    }
+
+    return changes;
+  }, [annotations, removedSaved, savedEdits]);
+  const annotationDirty = drafts.length > 0 || savedChanges.length > 0;
   const dirty = planDirty || formDirty || annotationDirty;
   const pageCount = plan.length;
   const entry = plan[pageNumber - 1];
@@ -185,6 +225,10 @@ export function PdfViewer({
 
   // Existing annotations keep their source page, so map them into the current
   // plan the same way as form fields. Drafts already point at a plan entry.
+  const removedSavedSet = useMemo(
+    () => new Set(removedSaved),
+    [removedSaved],
+  );
   const displayAnnotations = useMemo(() => {
     const pageBySource = new Map<number, number>();
     plan.forEach((page, index) => {
@@ -196,9 +240,18 @@ export function PdfViewer({
 
     const shown: DisplayAnnotation[] = [];
     for (const annotation of annotations) {
+      if (removedSavedSet.has(annotation.id)) continue;
       const page = pageBySource.get(annotation.page);
       if (page === undefined) continue;
-      shown.push({ ...annotation, page });
+      const contents = savedEdits[annotation.id] ?? annotation.contents;
+      shown.push({
+        ...annotation,
+        page,
+        contents,
+        edited:
+          savedEdits[annotation.id] !== undefined &&
+          savedEdits[annotation.id] !== annotation.contents,
+      });
     }
     for (const draft of drafts) {
       const page = pageByKey.get(draft.entryKey);
@@ -216,7 +269,7 @@ export function PdfViewer({
       });
     }
     return shown;
-  }, [annotations, drafts, plan]);
+  }, [annotations, drafts, plan, removedSavedSet, savedEdits]);
 
   const currentAnnotations = useMemo(
     () => displayAnnotations.filter((item) => item.page === pageNumber - 1),
@@ -247,6 +300,8 @@ export function PdfViewer({
     setShowForm(false);
     setAnnotations([]);
     setDrafts([]);
+    setSavedEdits({});
+    setRemovedSaved([]);
     setTool('select');
     setSelectedId(null);
 
@@ -446,8 +501,18 @@ export function PdfViewer({
       sourcePageCount,
       fields.length > 0,
       drafts,
+      savedChanges,
     );
-  }, [pdf, fields, formValues, savedFormValues, plan, sourcePageCount, drafts]);
+  }, [
+    pdf,
+    fields,
+    formValues,
+    savedFormValues,
+    plan,
+    sourcePageCount,
+    drafts,
+    savedChanges,
+  ]);
 
   const save = useCallback(async () => {
     if (savingRef.current || (!planDirty && !formDirty && !annotationDirty)) {
@@ -465,6 +530,8 @@ export function PdfViewer({
       setSourcePageCount(plan.length);
       setSavedFormValues(cloneFormValues(formValues));
       setDrafts([]);
+      setSavedEdits({});
+      setRemovedSaved([]);
       setSelectedId(null);
       setTool('select');
       dispatch({ type: 'reset', pageCount: plan.length });
@@ -534,7 +601,8 @@ export function PdfViewer({
       isDirty: () =>
         !isIdentityPlan(plan, sourcePageCount) ||
         !formValuesEqual(formValues, savedFormValues) ||
-        drafts.length > 0,
+        drafts.length > 0 ||
+        savedChanges.length > 0,
       save,
       buildBytes,
     }),
@@ -544,6 +612,7 @@ export function PdfViewer({
       formValues,
       savedFormValues,
       drafts,
+      savedChanges,
       save,
       buildBytes,
     ],
@@ -658,12 +727,33 @@ export function PdfViewer({
     );
   }
 
+  function removeSaved(id: string) {
+    setRemovedSaved((current) =>
+      current.includes(id) ? current : [...current, id],
+    );
+    setSelectedId((current) => (current === id ? null : current));
+  }
+
+  function changeSaved(id: string, contents: string) {
+    const annotation = annotations.find((item) => item.id === id);
+    if (!annotation) return;
+
+    setSavedEdits((current) => {
+      const next = { ...current };
+      if (contents === annotation.contents) delete next[id];
+      else next[id] = contents;
+      return next;
+    });
+  }
+
   const undo = () => dispatch({ type: 'undo' });
   const revert = () => {
     dispatch({ type: 'reset', pageCount: sourcePageCount });
     if (pdf) resetFormValues(pdf, fields);
     setFormValues(cloneFormValues(savedFormValues));
     setDrafts([]);
+    setSavedEdits({});
+    setRemovedSaved([]);
     setSelectedId(null);
     setTool('select');
   };
@@ -946,6 +1036,8 @@ export function PdfViewer({
             onSelect={(annotation) => setSelectedId(annotation.id)}
             onRemoveDraft={removeDraft}
             onChangeDraft={changeDraft}
+            onRemoveSaved={removeSaved}
+            onChangeSaved={changeSaved}
             onClose={() => {
               setShowAnnotations(false);
               setTool('select');

@@ -539,6 +539,72 @@ export async function runHeadless(config: HeadlessConfig) {
       const movedHighlight = editedAnnotations.find(
         (item) => item.kind === 'highlight',
       );
+      const movedUnderline = editedAnnotations.find(
+        (item) => item.kind === 'underline',
+      );
+
+      // Edit one saved note and delete one saved underline. The change plan
+      // rotates a page, so this also exercises matching after extractPages()
+      // rebuilds the document.
+      const savedChanges = [];
+      if (originalNote) {
+        savedChanges.push({
+          id: originalNote.id,
+          page: originalNote.page,
+          kind: originalNote.kind,
+          rects: originalNote.rects,
+          quads: originalNote.quads,
+          contents: originalNote.contents,
+          title: originalNote.title,
+          deleted: false,
+          nextContents: 'Headless note edited',
+        });
+      }
+      if (movedUnderline) {
+        savedChanges.push({
+          id: movedUnderline.id,
+          page: movedUnderline.page,
+          kind: movedUnderline.kind,
+          rects: movedUnderline.rects,
+          quads: movedUnderline.quads,
+          contents: movedUnderline.contents,
+          title: movedUnderline.title,
+          deleted: true,
+          nextContents: movedUnderline.contents,
+        });
+      }
+
+      const changePlan = planReducer(
+        {
+          plan: identityPlan(edited.pdf.numPages),
+          history: [] as ReturnType<typeof identityPlan>[],
+        },
+        { type: 'rotate', index: 0, delta: 90 },
+      ).plan;
+
+      const changedBytes = await buildEditedPdfBytes(
+        edited.pdf,
+        changePlan,
+        edited.pdf.numPages,
+        false,
+        [],
+        savedChanges,
+      );
+      await edited.task.destroy();
+      await api.saveDocumentBytes(root, record.id, changedBytes);
+
+      const changed = await openPdf();
+      const changedAnnotations = await readPageAnnotations(changed.pdf);
+      const changedNote = changedAnnotations.find(
+        (item) => item.contents === 'Headless note edited',
+      );
+      const noteEdited = changedNote?.page === lastPage;
+      const underlineDeleted = !changedAnnotations.some(
+        (item) => item.kind === 'underline',
+      );
+      const highlightKept = changedAnnotations.some(
+        (item) => item.kind === 'highlight' && item.page === 0,
+      );
 
       report.pdfAnnotations = {
         savedCount: savedAnnotations.length,
@@ -551,6 +617,10 @@ export async function runHeadless(config: HeadlessConfig) {
         noteFollowedPage: followed?.page === lastPage,
         originalFollowedPage: originalNote?.page === lastPage,
         highlightFollowedPage: movedHighlight?.page === 0,
+        changedCount: changedAnnotations.length,
+        noteEdited,
+        underlineDeleted,
+        highlightKept,
         annotationsSurvived:
           noteSaved &&
           highlightSaved &&
@@ -558,10 +628,13 @@ export async function runHeadless(config: HeadlessConfig) {
           rotations[lastPage] === 90 &&
           followed?.page === lastPage &&
           originalNote?.page === lastPage &&
-          movedHighlight?.page === 0,
+          movedHighlight?.page === 0 &&
+          noteEdited &&
+          underlineDeleted &&
+          highlightKept,
       };
 
-      await edited.task.destroy();
+      await changed.task.destroy();
     } catch (error) {
       report.pdfAnnotationsError = describeError(error);
     }

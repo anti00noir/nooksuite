@@ -25,7 +25,8 @@ intentionally deferred or remains a known limitation.
   strikeout, and squiggly) are created. Ink, free-text boxes, replies, and other
   annotation types are not created.
 - **Saved annotations.** Existing notes and text markup are read and displayed,
-  but saved annotations cannot be edited or deleted.
+  saved note text can be edited, and saved annotations can be deleted. Their
+  geometry cannot be moved or resized, and markup comments cannot be edited.
 - **Duplicated pages.** Widgets and already-saved annotations appear on the
   first copy only, even though both copies are in the rewritten PDF.
 - **Page-tree rebuilds.** Page edits rebuild through pdf.js `extractPages()`.
