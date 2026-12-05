@@ -16,7 +16,7 @@ import type {
   PdfQuad,
   PdfRect,
 } from './pdf-annotations';
-import { annotationSubtype, colorToRgb } from './pdf-annotations';
+import { annotationSubtype, colorToRgb, translateQuads, translateRects } from './pdf-annotations';
 import { pdfjs } from './pdf';
 
 /**
@@ -54,6 +54,8 @@ export type SavedAnnotationChange = {
   deleted: boolean;
   /** Contents to write when the annotation is not being deleted. */
   nextContents: string;
+  /** PDF-space offset when the annotation has been moved. */
+  move?: { dx: number; dy: number };
 };
 
 export type PlanState = {
@@ -540,14 +542,67 @@ function applySavedAnnotationChanges(
       if (!targetDict || targetIndex < 0) continue;
 
       if (!change.deleted) {
-        if (change.nextContents) {
-          targetDict.set(
-            PDFName.of('Contents'),
-            PDFHexString.fromText(change.nextContents),
-          );
-        } else {
-          targetDict.delete(PDFName.of('Contents'));
+        if (change.nextContents !== change.contents) {
+          if (change.nextContents) {
+            targetDict.set(
+              PDFName.of('Contents'),
+              PDFHexString.fromText(change.nextContents),
+            );
+          } else {
+            targetDict.delete(PDFName.of('Contents'));
+          }
         }
+
+        if (change.move) {
+          const quads = quadPointsOf(targetDict, pdfLib);
+          if (quads.length > 0) {
+            const movedQuads = translateQuads(
+              quads,
+              change.move.dx,
+              change.move.dy,
+            );
+            const xs = movedQuads.flatMap((quad) => [
+              quad[0],
+              quad[2],
+              quad[4],
+              quad[6],
+            ]);
+            const ys = movedQuads.flatMap((quad) => [
+              quad[1],
+              quad[3],
+              quad[5],
+              quad[7],
+            ]);
+            targetDict.set(
+              PDFName.of('QuadPoints'),
+              document.context.obj(movedQuads.flat()),
+            );
+            targetDict.set(
+              PDFName.of('Rect'),
+              document.context.obj([
+                Math.min(...xs),
+                Math.min(...ys),
+                Math.max(...xs),
+                Math.max(...ys),
+              ]),
+            );
+          } else {
+            const rect = rectOf(targetDict, pdfLib);
+            if (rect) {
+              const [moved] = translateRects(
+                [rect],
+                change.move.dx,
+                change.move.dy,
+              );
+              const [x, y, width, height] = moved;
+              targetDict.set(
+                PDFName.of('Rect'),
+                document.context.obj([x, y, x + width, y + height]),
+              );
+            }
+          }
+        }
+
         targetDict.set(PDFName.of('M'), modified);
         continue;
       }

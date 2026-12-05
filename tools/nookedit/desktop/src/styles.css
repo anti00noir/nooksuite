@@ -1625,6 +1625,17 @@ button.back {
   stroke-width: 3;
 }
 
+.pdf-annotation-svg .pdf-annotation-hit {
+  fill: transparent;
+  stroke: none;
+  pointer-events: all;
+  cursor: grab;
+}
+
+.pdf-annotation-svg .pdf-annotation-hit:active {
+  cursor: grabbing;
+}
+
 .pdf-annotation-svg .pdf-annotation-drag {
   fill: rgba(255, 213, 74, 0.22);
   fill-opacity: 1;
@@ -1658,6 +1669,14 @@ button.back {
 
 .pdf-annotation-note.is-draft {
   border-style: dashed;
+}
+
+.pdf-annotation-layer.is-selecting .pdf-annotation-note {
+  cursor: grab;
+}
+
+.pdf-annotation-layer.is-selecting .pdf-annotation-note:active {
+  cursor: grabbing;
 }
 
 .pdf-annotation-note.is-selected {

@@ -315,6 +315,36 @@ export function createHighlightDraft(
   return createMarkupDraft(id, entryKey, page, viewport, start, end);
 }
 
+/** Move rects by a PDF-space delta. */
+export function translateRects(
+  rects: PdfRect[],
+  dx: number,
+  dy: number,
+): PdfRect[] {
+  return rects.map(([x, y, width, height]) => [x + dx, y + dy, width, height]);
+}
+
+/** Move quads by a PDF-space delta. */
+export function translateQuads(
+  quads: PdfQuad[],
+  dx: number,
+  dy: number,
+): PdfQuad[] {
+  return quads.map(
+    (quad) =>
+      [
+        quad[0] + dx,
+        quad[1] + dy,
+        quad[2] + dx,
+        quad[3] + dy,
+        quad[4] + dx,
+        quad[5] + dy,
+        quad[6] + dx,
+        quad[7] + dy,
+      ] as PdfQuad,
+  );
+}
+
 /** Convert a PDF-space rect to CSS pixels inside a rendered page. */
 export function rectToViewport(
   viewport: PageViewport,

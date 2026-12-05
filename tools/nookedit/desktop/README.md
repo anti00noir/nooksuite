@@ -59,11 +59,11 @@ fallback used by NookBin.
      text, checkbox, radio, and dropdown widgets. The Annotations panel lists
      notes and text markup; the Note tool places a comment, the Highlight,
      Underline, Strikeout, and Squiggly tools mark a dragged area, saved note
-     text and markup comments can be edited, and saved annotations can be
-     deleted. Save rewrites the PDF; Export writes the edited copy
-     without changing the library. **Split** creates new library documents from
-     the current pages, either one per page or one range, and leaves the
-     original untouched.
+     text and markup comments can be edited, annotations can be dragged to move
+     them, and saved annotations can be deleted. Save rewrites the PDF; Export
+     writes the edited copy without changing the library. **Split** creates new
+     library documents from the current pages, either one per page or one range,
+     and leaves the original untouched.
    - Images show inline with rotate-left, rotate-right, and horizontal/vertical
      flip controls. Transforms are a preview: Export writes a new file in the
      original format (or PNG when the canvas cannot encode it) and the library
@@ -114,9 +114,10 @@ incremental update, while a page edit rebuilds the page tree with
 are baked first, and pdf-lib restores field parent links, bakes extra page
 rotations, and writes pending notes and text markup afterwards. XFA forms and
 signature fields are not supported yet. Saved note text and markup comments can
-be edited and any saved annotation deleted before saving; annotation geometry
-cannot be changed, and ink and free-text annotations are not created. Duplicated
-pages show their widgets and saved annotations on the first copy only.
+be edited and any saved annotation deleted before saving; annotations can be
+dragged to move, but cannot be resized, and ink and free-text annotations are
+not created. Duplicated pages show their widgets and saved annotations on the
+first copy only.
 
 ## Design
 
@@ -200,10 +201,11 @@ The script also sets `NOOKEDIT_HEADLESS_LIBRARY_ROOT` and
   saves it, then rotates a page, edits a field, and adds a note in one save to
   confirm the values, rotation, and annotation all survive,
 - adds a note plus highlight, underline, strikeout (with a comment), and
-  squiggly markup, saves them, then rotates and moves the annotated page in one
-  save to confirm the annotations and rotation follow the page,
-- edits one saved note and one saved markup comment, and deletes one saved
-  underline in a rebuilt document to confirm the changes survive,
+  squiggly markup, moves two of them, saves them, then rotates and moves the
+  annotated page in one save to confirm the annotations and rotation follow the
+  page,
+- edits one saved note and one saved markup comment, moves both, and deletes one
+  saved underline in a rebuilt document to confirm the changes survive,
 - splits the PDF fixture into a single page and a two-page part, imports one part
   through the raw-bytes command, merges both parts, and counts the pages,
 - renders generated DOCX, ODT, and XLSX fixtures and checks the text, lists,

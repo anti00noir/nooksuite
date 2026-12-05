@@ -118,7 +118,8 @@ export function PdfAnnotationPanel({
           <p className="pdf-annotation-hint">{activeTool.hint}</p>
         ) : (
           <p className="pdf-annotation-hint">
-            Select an annotation to edit its comment or delete it.
+            Select an annotation to edit its comment, drag it to move, or
+            delete it.
           </p>
         )}
       </div>
