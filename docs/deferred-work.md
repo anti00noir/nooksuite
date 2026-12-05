@@ -22,11 +22,11 @@ intentionally deferred or remains a known limitation.
   forms, and annotations.
 - **Forms.** XFA forms and signature fields are not supported.
 - **New annotations.** Sticky notes and text markup (highlight, underline,
-  strikeout, and squiggly) are created. Ink, free-text boxes, replies, and other
-  annotation types are not created.
+  strikeout, and squiggly) are created, and both can carry a comment. Ink,
+  free-text boxes, replies, and other annotation types are not created.
 - **Saved annotations.** Existing notes and text markup are read and displayed,
-  saved note text can be edited, and saved annotations can be deleted. Their
-  geometry cannot be moved or resized, and markup comments cannot be edited.
+  note text and markup comments can be edited, and saved annotations can be
+  deleted. Their geometry cannot be moved or resized.
 - **Duplicated pages.** Widgets and already-saved annotations appear on the
   first copy only, even though both copies are in the rewritten PDF.
 - **Page-tree rebuilds.** Page edits rebuild through pdf.js `extractPages()`.

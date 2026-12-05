@@ -114,8 +114,12 @@ export function PdfAnnotationPanel({
           ))}
         </div>
 
-        {activeTool && (
+        {activeTool ? (
           <p className="pdf-annotation-hint">{activeTool.hint}</p>
+        ) : (
+          <p className="pdf-annotation-hint">
+            Select an annotation to edit its comment or delete it.
+          </p>
         )}
       </div>
 
@@ -197,23 +201,29 @@ export function PdfAnnotationPanel({
                   ✕
                 </button>
 
-                {(annotation.draft || annotation.id === selectedId) &&
-                  annotation.kind === 'note' && (
-                    <textarea
-                      className="pdf-annotation-note-input"
-                      value={annotation.contents}
-                      onChange={(event) =>
-                        annotation.draft
-                          ? onChangeDraft(annotation.id, event.target.value)
-                          : onChangeSaved(annotation.id, event.target.value)
-                      }
-                      placeholder="Write a note…"
-                      rows={2}
-                      autoFocus={
-                        annotation.draft && annotation.id === selectedId
-                      }
-                    />
-                  )}
+                {(annotation.draft || annotation.id === selectedId) && (
+                  <textarea
+                    className="pdf-annotation-note-input"
+                    value={annotation.contents}
+                    onChange={(event) =>
+                      annotation.draft
+                        ? onChangeDraft(annotation.id, event.target.value)
+                        : onChangeSaved(annotation.id, event.target.value)
+                    }
+                    placeholder={
+                      annotation.kind === 'note'
+                        ? 'Write a note…'
+                        : 'Add a comment…'
+                    }
+                    aria-label={
+                      annotation.kind === 'note'
+                        ? 'Note text'
+                        : 'Annotation comment'
+                    }
+                    rows={2}
+                    autoFocus={annotation.draft && annotation.id === selectedId}
+                  />
+                )}
               </div>
             ))}
           </section>

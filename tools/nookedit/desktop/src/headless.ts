@@ -463,6 +463,7 @@ export async function runHeadless(config: HeadlessConfig) {
         );
       const underline = markup('underline-1', 'underline', 300);
       const strikeout = markup('strikeout-1', 'strikeout', 340);
+      strikeout.contents = 'Draft strikeout comment';
       const squiggly = markup('squiggly-1', 'squiggly', 380);
 
       const firstBytes = await buildEditedPdfBytes(
@@ -491,6 +492,11 @@ export async function runHeadless(config: HeadlessConfig) {
         savedKinds.has('underline') &&
         savedKinds.has('strikeout') &&
         savedKinds.has('squiggly');
+      const strikeoutCommentSaved = savedAnnotations.some(
+        (item) =>
+          item.kind === 'strikeout' &&
+          item.contents === 'Draft strikeout comment',
+      );
 
       // Rotate the annotated page and move it to the end. The old note, the
       // new note, and the rotation must all land on the new page index.
@@ -542,10 +548,13 @@ export async function runHeadless(config: HeadlessConfig) {
       const movedUnderline = editedAnnotations.find(
         (item) => item.kind === 'underline',
       );
+      const movedStrikeout = editedAnnotations.find(
+        (item) => item.kind === 'strikeout',
+      );
 
-      // Edit one saved note and delete one saved underline. The change plan
-      // rotates a page, so this also exercises matching after extractPages()
-      // rebuilds the document.
+      // Edit one saved note and one saved markup comment, then delete a saved
+      // underline. The change plan rotates a page, so this also exercises
+      // matching after extractPages() rebuilds the document.
       const savedChanges = [];
       if (originalNote) {
         savedChanges.push({
@@ -571,6 +580,19 @@ export async function runHeadless(config: HeadlessConfig) {
           title: movedUnderline.title,
           deleted: true,
           nextContents: movedUnderline.contents,
+        });
+      }
+      if (movedStrikeout) {
+        savedChanges.push({
+          id: movedStrikeout.id,
+          page: movedStrikeout.page,
+          kind: movedStrikeout.kind,
+          rects: movedStrikeout.rects,
+          quads: movedStrikeout.quads,
+          contents: movedStrikeout.contents,
+          title: movedStrikeout.title,
+          deleted: false,
+          nextContents: 'Edited strikeout comment',
         });
       }
 
@@ -605,6 +627,11 @@ export async function runHeadless(config: HeadlessConfig) {
       const highlightKept = changedAnnotations.some(
         (item) => item.kind === 'highlight' && item.page === 0,
       );
+      const strikeoutEdited = changedAnnotations.some(
+        (item) =>
+          item.kind === 'strikeout' &&
+          item.contents === 'Edited strikeout comment',
+      );
 
       report.pdfAnnotations = {
         savedCount: savedAnnotations.length,
@@ -612,6 +639,7 @@ export async function runHeadless(config: HeadlessConfig) {
         noteSaved,
         highlightSaved,
         markupSaved,
+        strikeoutCommentSaved,
         rotationAfterMove: rotations[lastPage] ?? null,
         editedCount: editedAnnotations.length,
         noteFollowedPage: followed?.page === lastPage,
@@ -621,17 +649,20 @@ export async function runHeadless(config: HeadlessConfig) {
         noteEdited,
         underlineDeleted,
         highlightKept,
+        strikeoutEdited,
         annotationsSurvived:
           noteSaved &&
           highlightSaved &&
           markupSaved &&
+          strikeoutCommentSaved &&
           rotations[lastPage] === 90 &&
           followed?.page === lastPage &&
           originalNote?.page === lastPage &&
           movedHighlight?.page === 0 &&
           noteEdited &&
           underlineDeleted &&
-          highlightKept,
+          highlightKept &&
+          strikeoutEdited,
       };
 
       await changed.task.destroy();

@@ -216,11 +216,11 @@ than another branch in the viewer.
   PDF-space point, and Highlight, Underline, Strikeout, and Squiggly tools turn
   a drag into a `QuadPoints` quad.
   Drafts are keyed by page-plan entry, so they follow their page through
-  reordering and duplication. Saved note text can be edited and any saved
-  annotation deleted; because pdf.js annotation ids are not stable, the save
-  pass finds the matching PDF dictionary by subtype and geometry, using the
-  original contents and title first and geometry alone as a fallback. Saving
-  uses pdf.js: an unchanged page plan goes
+  reordering and duplication. Saved note text and markup comments can be
+  edited, and any saved annotation deleted; because pdf.js annotation ids are
+  not stable, the save pass finds the matching PDF dictionary by subtype and
+  geometry, using the original contents and title first and geometry alone as
+  a fallback. Saving uses pdf.js: an unchanged page plan goes
   through `saveDocument()`, which writes an incremental update and keeps every
   catalog entry intact. A changed plan first bakes pending form values, rebuilds
   the page tree with `extractPages()`, then uses pdf-lib to restore the `Parent`
@@ -272,14 +272,14 @@ first, then a native prompt asks whether to close.
 PDF form filling covers AcroForm text, checkbox, radio, and choice widgets on
 the pages included in the plan. Annotations cover sticky notes and text markup
 (highlight, underline, strikeout, and squiggly); existing notes and markup are
-read back and shown, saved note text can be edited, and saved annotations can be
-deleted. Annotation geometry cannot be moved or resized. Ink, free-text boxes,
-replies, and other annotation types are not created. XFA forms and signature
-fields are not supported. When a page is duplicated, its widgets and its
-already-saved annotations are presented on the first copy only, even though the
-rewritten PDF contains both copies. Page edits rebuild the document through
-pdf.js, so catalog features that `extractPages()` does not copy can still be
-lost; flattening is not offered.
+read back and shown, saved note text and markup comments can be edited, and
+saved annotations can be deleted. Annotation geometry cannot be moved or
+resized. Ink, free-text boxes, replies, and other annotation types are not
+created. XFA forms and signature fields are not supported. When a page is
+duplicated, its widgets and its already-saved annotations are presented on the
+first copy only, even though the rewritten PDF contains both copies. Page edits
+rebuild the document through pdf.js, so catalog features that `extractPages()`
+does not copy can still be lost; flattening is not offered.
 
 The editor, PDF viewer, Markdown renderer, and HTML preview are lazy-loaded; the
 library screen boots without them. Editor language packages load per document.
