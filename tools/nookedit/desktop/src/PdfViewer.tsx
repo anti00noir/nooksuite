@@ -51,6 +51,7 @@ import {
   createInkDraft,
   createMarkupDraft,
   createNoteDraft,
+  createTextDraft,
   INK_COLOR,
   inkToViewportPoints,
   MARKUP_COLORS,
@@ -59,6 +60,7 @@ import {
   readPageAnnotations,
   rectToViewport,
   resizeQuads,
+  resizeRect,
   squigglyPoints,
   translateInkLists,
   translateQuads,
@@ -792,6 +794,29 @@ export function PdfViewer({
     setTool('select');
   }
 
+  function addText(
+    start: { x: number; y: number },
+    end: { x: number; y: number },
+  ) {
+    if (!entry || !viewport) return;
+
+    const id = nextAnnotationId();
+    setDrafts((current) => [
+      ...current,
+      createTextDraft(
+        id,
+        entry.key,
+        entry.source,
+        viewport,
+        start,
+        end,
+      ),
+    ]);
+    setSelectedId(id);
+    setShowAnnotations(true);
+    setTool('select');
+  }
+
   function removeDraft(id: string) {
     setDrafts((current) => current.filter((draft) => draft.id !== id));
     setSelectedId((current) => (current === id ? null : current));
@@ -1155,6 +1180,7 @@ export function PdfViewer({
                     onAddNote={addNote}
                     onAddMarkup={addMarkup}
                     onAddInk={addInk}
+                    onAddText={addText}
                     onSelect={setSelectedId}
                     onMoveAnnotation={moveAnnotation}
                     onResizeAnnotation={resizeAnnotation}
@@ -1221,6 +1247,10 @@ type AnnotationLayerProps = {
     end: { x: number; y: number },
   ) => void;
   onAddInk: (path: number[]) => void;
+  onAddText: (
+    start: { x: number; y: number },
+    end: { x: number; y: number },
+  ) => void;
   onSelect: (id: string | null) => void;
   onMoveAnnotation: (id: string, dx: number, dy: number) => void;
   onResizeAnnotation: (id: string, geometry: PdfGeometry) => void;
@@ -1252,6 +1282,7 @@ function AnnotationLayer({
   onAddNote,
   onAddMarkup,
   onAddInk,
+  onAddText,
   onSelect,
   onMoveAnnotation,
   onResizeAnnotation,
@@ -1276,6 +1307,7 @@ function AnnotationLayer({
     anchor: { x: number; y: number };
     startBox: { left: number; top: number; width: number; height: number };
     quads: DisplayAnnotation['quads'];
+    rects: DisplayAnnotation['rects'];
   } | null>(null);
 
   function pointOf(event: ReactPointerEvent) {
@@ -1364,7 +1396,12 @@ function AnnotationLayer({
     event.stopPropagation();
     onSelect(annotation.id);
 
-    if (tool !== 'select' || annotation.quads.length === 0) return;
+    if (
+      tool !== 'select' ||
+      (annotation.quads.length === 0 && annotation.kind !== 'text')
+    ) {
+      return;
+    }
     const box = boxOf(annotation);
     if (!box || box.width <= 0 || box.height <= 0) return;
 
@@ -1376,6 +1413,7 @@ function AnnotationLayer({
       anchor: oppositeAnchor(box, corner),
       startBox: box,
       quads: annotation.quads,
+      rects: annotation.rects,
     };
   }
 
@@ -1400,13 +1438,21 @@ function AnnotationLayer({
 
     onResizeAnnotation(
       active.id,
-      resizeQuads(
-        viewport,
-        active.quads,
-        anchor,
-        width / startBox.width,
-        height / startBox.height,
-      ),
+      active.quads.length > 0
+        ? resizeQuads(
+            viewport,
+            active.quads,
+            anchor,
+            width / startBox.width,
+            height / startBox.height,
+          )
+        : resizeRect(
+            viewport,
+            active.rects,
+            anchor,
+            width / startBox.width,
+            height / startBox.height,
+          ),
     );
   }
 
@@ -1497,10 +1543,12 @@ function AnnotationLayer({
     const start = drag.start;
     setDrag(null);
 
-    if (
-      Math.abs(end.x - start.x) >= 4 ||
-      Math.abs(end.y - start.y) >= 4
-    ) {
+    const width = Math.abs(end.x - start.x);
+    const height = Math.abs(end.y - start.y);
+    if (tool === 'text') {
+      // A text box needs both dimensions; a thin drag would be invisible.
+      if (width >= 8 && height >= 8) onAddText(start, end);
+    } else if (width >= 4 || height >= 4) {
       onAddMarkup(tool, start, end);
     }
   }
@@ -1563,6 +1611,39 @@ function AnnotationLayer({
         setInkStroke(null);
       }}
     >
+      {annotations.map((annotation) => {
+        if (annotation.kind !== 'text') return null;
+        const rect = annotation.rects[0];
+        if (!rect) return null;
+
+        const box = rectToViewport(viewport, rect);
+        return (
+          <div
+            key={annotation.id}
+            className={[
+              'pdf-annotation-textbox',
+              annotation.id === selectedId ? 'is-selected' : '',
+              annotation.draft ? 'is-draft' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            style={{
+              left: box.left,
+              top: box.top,
+              width: box.width,
+              height: box.height,
+              fontSize: 12 * viewport.scale,
+            }}
+          >
+            {annotation.contents || (
+              <span className="pdf-annotation-textbox-empty">
+                Empty text box
+              </span>
+            )}
+          </div>
+        );
+      })}
+
       <svg
         className="pdf-annotation-svg"
         width={viewport.width}
@@ -1570,7 +1651,9 @@ function AnnotationLayer({
         aria-hidden="true"
       >
         {annotations.map((annotation) => {
-          if (annotation.kind === 'note') return null;
+          if (annotation.kind === 'note' || annotation.kind === 'text') {
+            return null;
+          }
           const selected = annotation.id === selectedId;
           const className = [
             'pdf-annotation-markup',
@@ -1690,7 +1773,9 @@ function AnnotationLayer({
         {tool === 'select' &&
           annotations.map((annotation) => {
             if (annotation.id !== selectedId) return null;
-            if (annotation.quads.length === 0) return null;
+            if (annotation.quads.length === 0 && annotation.kind !== 'text') {
+              return null;
+            }
             const box = boxOf(annotation);
             if (!box) return null;
 
@@ -1731,7 +1816,7 @@ function AnnotationLayer({
           />
         )}
 
-        {dragRect && tool === 'highlight' && (
+        {dragRect && (tool === 'highlight' || tool === 'text') && (
           <rect
             className="pdf-annotation-drag"
             x={dragRect.left}

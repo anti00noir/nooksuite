@@ -1680,6 +1680,36 @@ button.back {
   opacity: 0.9;
 }
 
+.pdf-annotation-textbox {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 3px 4px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  color: #1f2227;
+  font-family: Helvetica, Arial, sans-serif;
+  line-height: 1.25;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.pdf-annotation-textbox.is-selected {
+  border-color: var(--accent);
+  background: rgba(74, 158, 255, 0.08);
+}
+
+.pdf-annotation-textbox.is-draft:not(.is-selected) {
+  border-style: dashed;
+  border-color: rgba(31, 34, 39, 0.3);
+}
+
+.pdf-annotation-textbox-empty {
+  font-style: italic;
+  opacity: 0.45;
+}
+
 .pdf-annotation-note {
   position: absolute;
   display: grid;

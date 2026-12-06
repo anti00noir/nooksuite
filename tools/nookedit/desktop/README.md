@@ -4,9 +4,10 @@ Native document app built with Tauri 2, React, and TypeScript. Text and Markdown
 get a CodeMirror editor (with a Markdown preview) that preserves their encoding,
 line endings, and BOM; code and config files get syntax highlighting; HTML gets
 a sandboxed preview; CSV and TSV get a read-only table view. PDFs get a pdf.js
-viewer with page operations, AcroForm filling, note, text-markup, and ink
-annotations, and merge/split tools; images can be rotated and flipped on export;
-DOCX, ODT, and XLSX get read-only previews; and every format can be exported.
+viewer with page operations, AcroForm filling, note, text-markup, ink, and
+free-text annotations, and merge/split tools; images can be rotated and flipped
+on export; DOCX, ODT, and XLSX get read-only previews; and every format can be
+exported.
 
 The on-disk format is specified in
 [`docs/library-format.md`](../../../docs/library-format.md). The Rust
@@ -57,14 +58,16 @@ fallback used by NookBin.
      fit-page. The Pages view shows thumbnails and lets you rotate, reorder,
      duplicate, and delete pages, with Undo and Revert. The Form panel fills
      text, checkbox, radio, and dropdown widgets. The Annotations panel lists
-     notes, text markup, and ink; the Note tool places a comment, the Highlight,
-     Underline, Strikeout, and Squiggly tools mark a dragged area, the Draw tool
-     records freehand strokes, saved note text and annotation comments can be
-     edited, annotations can be dragged to move them, text markup can be resized
-     from its corner handles, and saved annotations can be deleted. Save
-     rewrites the PDF; Export writes the edited copy without changing the
-     library. **Split** creates new library documents from the current pages,
-     either one per page or one range, and leaves the original untouched.
+     notes, text markup, ink, and text boxes; the Note tool places a comment, the
+     Highlight, Underline, Strikeout, and Squiggly tools mark a dragged area, the
+     Draw tool records freehand strokes, the Text box tool places a resizable
+     box whose text is typed in the panel, saved note text and annotation
+     comments can be edited, annotations can be dragged to move them, text
+     markup and text boxes can be resized from their corner handles, and saved
+     annotations can be deleted. Save rewrites the PDF; Export writes the edited
+     copy without changing the library. **Split** creates new library documents
+     from the current pages, either one per page or one range, and leaves the
+     original untouched.
    - Images show inline with rotate-left, rotate-right, and horizontal/vertical
      flip controls. Transforms are a preview: Export writes a new file in the
      original format (or PNG when the canvas cannot encode it) and the library
@@ -113,13 +116,16 @@ Saving uses pdf.js rather than pdf-lib: an unchanged page plan writes an
 incremental update, while a page edit rebuilds the page tree with
 `extractPages()`, which preserves acroforms and outlines. Pending form values
 are baked first, and pdf-lib restores field parent links, bakes extra page
-rotations, and writes pending notes and text markup afterwards. XFA forms and
-signature fields are not supported yet. Saved note text and annotation
-comments can be edited and any saved annotation deleted before saving;
-annotations can be dragged to move, text markup can be resized from its
-corners, but note geometry cannot be resized and annotations cannot be
-rotated. Free-text annotations are not created. Duplicated pages show their
-widgets and saved annotations on the first copy only.
+rotations, and writes pending notes, text markup, ink, and text boxes
+afterwards. XFA forms and signature fields are not supported yet. Saved note
+text and annotation comments can be edited and any saved annotation deleted
+before saving; annotations can be dragged to move, text markup and text boxes
+can be resized from their corners, but note geometry cannot be resized and
+annotations cannot be rotated. Text boxes are drawn with Helvetica at a fixed
+12 pt size, so characters outside its WinAnsi set appear as `?` in the page
+appearance while the stored comment keeps them. Replies are not created.
+Duplicated pages show their widgets and saved annotations on the first copy
+only.
 
 ## Design
 
@@ -203,12 +209,13 @@ The script also sets `NOOKEDIT_HEADLESS_LIBRARY_ROOT` and
   saves it, then rotates a page, edits a field, and adds a note in one save to
   confirm the values, rotation, and annotation all survive,
 - adds a note plus highlight, underline, strikeout (with a comment), squiggly
-  markup, and an ink stroke (with a comment), resizes the squiggly, moves two of
-  them, saves them, then rotates and moves the annotated page in one save to
-  confirm the annotations and rotation follow the page,
-- edits one saved note, one saved markup comment, and one saved ink comment,
-  moves all three, resizes a saved highlight, and deletes one saved underline in
-  a rebuilt document to confirm the changes survive,
+  markup, an ink stroke (with a comment), and a commented text box, resizes the
+  squiggly, moves two of them, saves them, then rotates and moves the annotated
+  page in one save to confirm the annotations and rotation follow the page,
+- edits one saved note, one saved markup comment, one saved ink comment, and one
+  saved text box, moves the first three, resizes the highlight and text box, and
+  deletes one saved underline in a rebuilt document to confirm the changes
+  survive,
 - splits the PDF fixture into a single page and a two-page part, imports one part
   through the raw-bytes command, merges both parts, and counts the pages,
 - renders generated DOCX, ODT, and XLSX fixtures and checks the text, lists,

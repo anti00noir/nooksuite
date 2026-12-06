@@ -415,8 +415,11 @@ export async function runHeadless(config: HeadlessConfig) {
         createInkDraft,
         createMarkupDraft,
         createNoteDraft,
+        createTextDraft,
         readPageAnnotations,
+        rectToViewport,
         resizeQuads,
+        resizeRect,
         translateQuads,
         translateRects,
       } = await import('./lib/pdf-annotations');
@@ -495,12 +498,22 @@ export async function runHeadless(config: HeadlessConfig) {
       );
       ink.contents = 'Draft ink comment';
 
+      const textBox = createTextDraft(
+        'text-1',
+        firstPlan[0].key,
+        0,
+        firstViewport,
+        { x: 40, y: 430 },
+        { x: 280, y: 520 },
+      );
+      textBox.contents = 'Draft free text — café\nsecond line';
+
       const firstBytes = await buildEditedPdfBytes(
         first.pdf,
         firstPlan,
         first.pdf.numPages,
         false,
-        [note, highlight, underline, strikeout, squiggly, ink],
+        [note, highlight, underline, strikeout, squiggly, ink, textBox],
       );
       await first.task.destroy();
       await api.saveDocumentBytes(root, record.id, firstBytes);
@@ -524,6 +537,7 @@ export async function runHeadless(config: HeadlessConfig) {
         (item) => item.kind === 'squiggly',
       );
       const savedInk = savedAnnotations.find((item) => item.kind === 'ink');
+      const savedText = savedAnnotations.find((item) => item.kind === 'text');
       const highlightSaved = savedAnnotations.some(
         (item) => item.kind === 'highlight' && item.page === 1,
       );
@@ -557,6 +571,14 @@ export async function runHeadless(config: HeadlessConfig) {
         savedInk.inkLists[0].length === ink.inkLists[0].length &&
         savedInk.inkLists[0].every(
           (value, index) => Math.abs(value - ink.inkLists[0][index]) <= 0.5,
+        );
+      const textSaved =
+        !!savedText &&
+        savedText.page === 0 &&
+        savedText.contents === 'Draft free text — café\nsecond line' &&
+        savedText.rects.length === 1 &&
+        savedText.rects[0].every(
+          (value, index) => Math.abs(value - textBox.rects[0][index]) <= 1,
         );
 
       // Rotate the annotated page and move it to the end. The old note, the
@@ -613,6 +635,25 @@ export async function runHeadless(config: HeadlessConfig) {
         (item) => item.kind === 'strikeout',
       );
       const movedInk = editedAnnotations.find((item) => item.kind === 'ink');
+      const movedText = editedAnnotations.find((item) => item.kind === 'text');
+      // Resize the saved text box in the document that is about to be rebuilt.
+      let resizedText: ReturnType<typeof resizeRect> | null = null;
+      if (movedText && movedText.rects.length === 1) {
+        const textViewport = (
+          await edited.pdf.getPage(movedText.page + 1)
+        ).getViewport({ scale: 1 });
+        const textBoxView = rectToViewport(
+          textViewport,
+          movedText.rects[0],
+        );
+        resizedText = resizeRect(
+          textViewport,
+          movedText.rects,
+          { x: textBoxView.left, y: textBoxView.top },
+          1.1,
+          1.3,
+        );
+      }
       // Resize the saved highlight from its top-left corner in the document
       // that is about to be rebuilt.
       let resizedHighlight: ReturnType<typeof resizeQuads> | null = null;
@@ -707,6 +748,20 @@ export async function runHeadless(config: HeadlessConfig) {
           move: { dx: 12, dy: -18 },
         });
       }
+      if (movedText && resizedText) {
+        savedChanges.push({
+          id: movedText.id,
+          page: movedText.page,
+          kind: movedText.kind,
+          rects: movedText.rects,
+          quads: movedText.quads,
+          contents: movedText.contents,
+          title: movedText.title,
+          deleted: false,
+          nextContents: 'Edited free text — café\nsecond line',
+          geometry: resizedText,
+        });
+      }
 
       const changePlan = planReducer(
         {
@@ -740,6 +795,9 @@ export async function runHeadless(config: HeadlessConfig) {
       );
       const changedInk = changedAnnotations.find(
         (item) => item.kind === 'ink',
+      );
+      const changedText = changedAnnotations.find(
+        (item) => item.kind === 'text',
       );
       const noteEdited = changedNote?.page === lastPage;
       const underlineDeleted = !changedAnnotations.some(
@@ -798,6 +856,22 @@ export async function runHeadless(config: HeadlessConfig) {
                   (index % 2 === 0 ? 12 : -18)),
             ) <= 0.5,
         );
+      const textEdited =
+        changedText?.contents === 'Edited free text — café\nsecond line';
+      const textResized =
+        !!changedText &&
+        !!movedText &&
+        !!resizedText &&
+        changedText.page === movedText.page &&
+        changedText.rects.length === 1 &&
+        resizedText.rects.length === 1 &&
+        Math.abs(
+          resizedText.rects[0][2] - movedText.rects[0][2],
+        ) > 5 &&
+        changedText.rects[0].every(
+          (value, index) =>
+            Math.abs(value - resizedText!.rects[0][index]) <= 0.5,
+        );
 
       report.pdfAnnotations = {
         savedCount: savedAnnotations.length,
@@ -810,6 +884,7 @@ export async function runHeadless(config: HeadlessConfig) {
         strikeoutDraftMoved,
         squigglyDraftResized,
         inkSaved,
+        textSaved,
         rotationAfterMove: rotations[lastPage] ?? null,
         editedCount: editedAnnotations.length,
         noteFollowedPage: followed?.page === lastPage,
@@ -825,6 +900,8 @@ export async function runHeadless(config: HeadlessConfig) {
         highlightResized,
         inkEdited,
         inkMoved,
+        textEdited,
+        textResized,
         annotationsSurvived:
           noteSaved &&
           highlightSaved &&
@@ -834,6 +911,7 @@ export async function runHeadless(config: HeadlessConfig) {
           strikeoutDraftMoved &&
           squigglyDraftResized &&
           inkSaved &&
+          textSaved &&
           rotations[lastPage] === 90 &&
           followed?.page === lastPage &&
           originalNote?.page === lastPage &&
@@ -846,7 +924,9 @@ export async function runHeadless(config: HeadlessConfig) {
           strikeoutMoved &&
           highlightResized &&
           inkEdited &&
-          inkMoved,
+          inkMoved &&
+          textEdited &&
+          textResized,
       };
 
       await changed.task.destroy();

@@ -15,7 +15,7 @@ export type PdfQuad = [
 /** Text markup annotations the viewer can create and display. */
 export type MarkupKind = 'highlight' | 'underline' | 'strikeout' | 'squiggly';
 
-export type AnnotationKind = 'note' | MarkupKind | 'ink';
+export type AnnotationKind = 'note' | MarkupKind | 'ink' | 'text';
 
 /** A flat list of PDF-space x/y pairs for one ink stroke. */
 export type PdfInkPath = number[];
@@ -76,6 +76,9 @@ const NOTE_COLOR = '#f2c14e';
 /** Overlay color for ink strokes. */
 export const INK_COLOR = '#c792ea';
 
+/** Overlay text color for free-text boxes, matching PDF text on a white page. */
+export const TEXT_COLOR = '#1f2227';
+
 /** Overlay colors, one per text-markup kind. */
 export const MARKUP_COLORS: Record<MarkupKind, string> = {
   highlight: '#ffd54a',
@@ -91,6 +94,7 @@ export const ANNOTATION_LABELS: Record<AnnotationKind, string> = {
   strikeout: 'Strikeout',
   squiggly: 'Squiggly',
   ink: 'Ink',
+  text: 'Text box',
 };
 
 /** PDF annotation subtype names, keyed by viewer kind. */
@@ -101,6 +105,7 @@ const KIND_TO_SUBTYPE: Record<AnnotationKind, string> = {
   strikeout: 'StrikeOut',
   squiggly: 'Squiggly',
   ink: 'Ink',
+  text: 'FreeText',
 };
 
 const SUBTYPE_TO_KIND: Record<string, AnnotationKind> = {
@@ -110,6 +115,7 @@ const SUBTYPE_TO_KIND: Record<string, AnnotationKind> = {
   StrikeOut: 'strikeout',
   Squiggly: 'squiggly',
   Ink: 'ink',
+  FreeText: 'text',
 };
 
 type AnnotationData = {
@@ -249,7 +255,8 @@ export async function readPageAnnotations(
 
       const isNote = kind === 'note';
       const isInk = kind === 'ink';
-      const quads = isNote || isInk ? [] : quadsFromData(data);
+      const isText = kind === 'text';
+      const quads = isNote || isInk || isText ? [] : quadsFromData(data);
       const inkLists = isInk ? inkListsFromData(data) : [];
       const rect = rectFromPdf(data.rect);
       let rects: PdfRect[];
@@ -277,10 +284,9 @@ export async function readPageAnnotations(
         title: textOf(data.titleObj?.str),
         color: isNote
           ? NOTE_COLOR
-          : cssColor(
-              data.color,
-              isInk ? INK_COLOR : MARKUP_COLORS[kind],
-            ),
+          : isText
+            ? TEXT_COLOR
+            : cssColor(data.color, isInk ? INK_COLOR : MARKUP_COLORS[kind]),
         draft: false,
       });
     }
@@ -362,6 +368,61 @@ export function createMarkupDraft(
     inkLists: [],
     contents: '',
     color: MARKUP_COLORS[kind],
+  };
+}
+
+/**
+ * Build a free-text box draft from a drag in viewport space.
+ *
+ * The box is stored as an axis-aligned PDF rect, so a rotated page still gets
+ * the rectangle that covers the dragged area.
+ */
+export function createTextDraft(
+  id: string,
+  entryKey: string,
+  page: number,
+  viewport: PageViewport,
+  start: { x: number; y: number },
+  end: { x: number; y: number },
+): AnnotationDraft {
+  const topLeft = viewport.convertToPdfPoint(
+    Math.min(start.x, end.x),
+    Math.min(start.y, end.y),
+  );
+  const topRight = viewport.convertToPdfPoint(
+    Math.max(start.x, end.x),
+    Math.min(start.y, end.y),
+  );
+  const bottomLeft = viewport.convertToPdfPoint(
+    Math.min(start.x, end.x),
+    Math.max(start.y, end.y),
+  );
+  const bottomRight = viewport.convertToPdfPoint(
+    Math.max(start.x, end.x),
+    Math.max(start.y, end.y),
+  );
+
+  const rect = quadToRect([
+    topLeft[0],
+    topLeft[1],
+    topRight[0],
+    topRight[1],
+    bottomLeft[0],
+    bottomLeft[1],
+    bottomRight[0],
+    bottomRight[1],
+  ]);
+
+  return {
+    id,
+    entryKey,
+    page,
+    kind: 'text',
+    rects: [rect],
+    quads: [],
+    inkLists: [],
+    contents: '',
+    color: TEXT_COLOR,
   };
 }
 
@@ -468,8 +529,8 @@ export type PdfGeometry = {
  * Scale quads about a viewport-space anchor.
  *
  * Each corner is converted to viewport space, scaled, and converted back, so
- * the result stays correct when the page is rotated. Only markup is resized,
- * and markup always carries quads.
+ * the result stays correct when the page is rotated. Text markup carries quads;
+ * free-text boxes use `resizeRect` instead.
  */
 export function resizeQuads(
   viewport: PageViewport,
@@ -495,6 +556,51 @@ export function resizeQuads(
   });
 
   return { rects: quadsToRects(resized), quads: resized };
+}
+
+/**
+ * Scale an axis-aligned rect about a viewport-space anchor.
+ *
+ * Used for free-text boxes, which carry a single `Rect`. Page rotation is
+ * limited to right angles, so converting the scaled viewport corners back
+ * gives the matching PDF rect.
+ */
+export function resizeRect(
+  viewport: PageViewport,
+  rects: PdfRect[],
+  anchor: { x: number; y: number },
+  scaleX: number,
+  scaleY: number,
+): PdfGeometry {
+  const rect = rects[0];
+  if (!rect) return { rects, quads: [] };
+
+  const box = rectToViewport(viewport, rect);
+  const left = anchor.x + (box.left - anchor.x) * scaleX;
+  const top = anchor.y + (box.top - anchor.y) * scaleY;
+  const right = anchor.x + (box.left + box.width - anchor.x) * scaleX;
+  const bottom = anchor.y + (box.top + box.height - anchor.y) * scaleY;
+
+  const [x1, y1] = viewport.convertToPdfPoint(
+    Math.min(left, right),
+    Math.min(top, bottom),
+  );
+  const [x2, y2] = viewport.convertToPdfPoint(
+    Math.max(left, right),
+    Math.max(top, bottom),
+  );
+
+  return {
+    rects: [
+      [
+        Math.min(x1, x2),
+        Math.min(y1, y2),
+        Math.abs(x2 - x1),
+        Math.abs(y2 - y1),
+      ],
+    ],
+    quads: [],
+  };
 }
 
 /** Convert a PDF-space rect to CSS pixels inside a rendered page. */

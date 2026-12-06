@@ -55,6 +55,11 @@ const TOOLS: Array<{
     title: 'Draw: pick this tool, then draw on the page',
     hint: 'Draw freely on the page with the pointer.',
   },
+  {
+    value: 'text',
+    title: 'Text box: pick this tool, then drag to place a text box',
+    hint: 'Drag to place a text box, then type in the panel.',
+  },
 ];
 
 export function PdfAnnotationPanel({
@@ -124,7 +129,7 @@ export function PdfAnnotationPanel({
         ) : (
           <p className="pdf-annotation-hint">
             Select an annotation to edit its comment, drag it to move, or
-            delete it. Drag a markup corner to resize.
+            delete it. Drag a corner to resize markup or a text box.
           </p>
         )}
       </div>
@@ -132,7 +137,7 @@ export function PdfAnnotationPanel({
       <div className="pdf-annotation-scroll">
         {groups.length === 0 && (
           <p className="pdf-annotation-empty">
-            No notes, markup, or ink yet. Pick a tool above, then use the page.
+            No annotations yet. Pick a tool above, then use the page.
           </p>
         )}
 
@@ -169,7 +174,9 @@ export function PdfAnnotationPanel({
                     {annotation.contents ||
                       (annotation.kind === 'note'
                         ? 'Empty note'
-                        : 'Marked area')}
+                        : annotation.kind === 'text'
+                          ? 'Empty text box'
+                          : 'Marked area')}
                   </span>
                   {annotation.title && (
                     <span className="pdf-annotation-author">
@@ -219,12 +226,16 @@ export function PdfAnnotationPanel({
                     placeholder={
                       annotation.kind === 'note'
                         ? 'Write a note…'
-                        : 'Add a comment…'
+                        : annotation.kind === 'text'
+                          ? 'Write text…'
+                          : 'Add a comment…'
                     }
                     aria-label={
                       annotation.kind === 'note'
                         ? 'Note text'
-                        : 'Annotation comment'
+                        : annotation.kind === 'text'
+                          ? 'Text box text'
+                          : 'Annotation comment'
                     }
                     rows={2}
                     autoFocus={annotation.draft && annotation.id === selectedId}

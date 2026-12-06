@@ -7,6 +7,7 @@ import type {
   PDFArray,
   PDFDict,
   PDFDocument,
+  PDFFont,
   PDFName,
   PDFRef,
 } from 'pdf-lib';
@@ -292,10 +293,27 @@ async function finalizeExtractedBytes(
   const pdfLib = await import('pdf-lib');
   const document = await pdfLib.PDFDocument.load(bytes);
 
+  // Free-text boxes need a real font for their appearance streams. Embed it
+  // once and reuse the reference for every annotation in this document.
+  const needsFreeText =
+    annotations.some((draft) => draft.kind === 'text') ||
+    savedChanges.some(
+      (change) => change.kind === 'text' && !change.deleted,
+    );
+  const freeTextFont = needsFreeText
+    ? await document.embedFont(pdfLib.StandardFonts.Helvetica)
+    : null;
+
   if (hasFormFields) restoreFieldParents(document, pdfLib);
 
   if (needsSavedChanges) {
-    applySavedAnnotationChanges(document, plan, savedChanges, pdfLib);
+    applySavedAnnotationChanges(
+      document,
+      plan,
+      savedChanges,
+      pdfLib,
+      freeTextFont,
+    );
   }
 
   if (needsRotation) {
@@ -310,7 +328,9 @@ async function finalizeExtractedBytes(
     });
   }
 
-  if (needsAnnotations) addAnnotationDrafts(document, plan, annotations, pdfLib);
+  if (needsAnnotations) {
+    addAnnotationDrafts(document, plan, annotations, pdfLib, freeTextFont);
+  }
 
   return document.save();
 }
@@ -527,6 +547,7 @@ function applySavedAnnotationChanges(
   plan: PagePlan,
   changes: SavedAnnotationChange[],
   pdfLib: typeof import('pdf-lib'),
+  freeTextFont: PDFFont | null,
 ): void {
   const { PDFArray, PDFDict, PDFHexString, PDFName, PDFRef } = pdfLib;
   const modified = PDFHexString.fromText(pdfDate(new Date()));
@@ -621,11 +642,13 @@ function applySavedAnnotationChanges(
           );
         };
 
+        let finalRect: PdfRect | null = null;
         if (change.geometry) {
           if (change.geometry.quads.length > 0) {
             writeQuads(change.geometry.quads);
           } else if (change.geometry.rects.length > 0) {
             writeRect(change.geometry.rects[0]);
+            finalRect = change.geometry.rects[0];
           }
         } else if (change.move) {
           if (change.kind === 'ink') {
@@ -654,7 +677,22 @@ function applySavedAnnotationChanges(
                 change.move.dy,
               );
               writeRect(moved);
+              finalRect = moved;
             }
+          }
+        }
+
+        if (change.kind === 'text' && freeTextFont) {
+          const rect = finalRect ?? rectOf(dict, pdfLib);
+          if (rect) {
+            writeFreeTextAppearance(
+              document,
+              dict,
+              change.nextContents,
+              rect,
+              freeTextFont,
+              pdfLib,
+            );
           }
         }
 
@@ -721,7 +759,130 @@ function inkAppearance(
 }
 
 /**
- * Add notes, text markup, and ink to the rebuilt document.
+ * Replace characters the standard font cannot encode.
+ *
+ * The comment and the PDF text string keep the original characters; only the
+ * appearance stream falls back to `?` for unsupported code points.
+ */
+function encodableText(font: PDFFont, text: string): string {
+  let result = '';
+  for (const char of text) {
+    // Keep line breaks; wrapping splits on them before drawing.
+    if (char === '\n' || char === '\r') {
+      result += char;
+      continue;
+    }
+
+    try {
+      font.encodeText(char);
+      result += char;
+    } catch {
+      result += '?';
+    }
+  }
+  return result;
+}
+
+/** Wrap free text to the box width, preserving explicit newlines. */
+function wrapFreeText(
+  text: string,
+  font: PDFFont,
+  size: number,
+  maxWidth: number,
+): string[] {
+  const lines: string[] = [];
+  for (const paragraph of text.split(/\r?\n/)) {
+    if (paragraph === '') {
+      lines.push('');
+      continue;
+    }
+
+    let line = '';
+    for (const word of paragraph.split(/\s+/)) {
+      const candidate = line ? `${line} ${word}` : word;
+      if (!line || font.widthOfTextAtSize(candidate, size) <= maxWidth) {
+        line = candidate;
+      } else {
+        lines.push(line);
+        line = word;
+      }
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+/**
+ * Draw free text into an appearance stream and point the annotation at it.
+ *
+ * The form BBox equals the annotation Rect and the text uses page coordinates,
+ * so viewers that paint the appearance show it in the right place.
+ */
+function writeFreeTextAppearance(
+  document: PDFDocument,
+  dict: PDFDict,
+  text: string,
+  rect: PdfRect,
+  font: PDFFont,
+  pdfLib: typeof import('pdf-lib'),
+): void {
+  const { PDFName, PDFNumber, PDFString } = pdfLib;
+  const [x, y, width, height] = rect;
+  const size = 12;
+  const leading = 15;
+  const padding = 3;
+  const lines = wrapFreeText(
+    encodableText(font, text.replace(/\r\n?/g, '\n')),
+    font,
+    size,
+    Math.max(size, width - padding * 2),
+  );
+
+  const commands = [
+    'q',
+    `${x.toFixed(2)} ${y.toFixed(2)} ${width.toFixed(2)} ${height.toFixed(2)} re W n`,
+    'BT',
+    `/F1 ${size} Tf`,
+    '0 0 0 rg',
+  ];
+  lines.forEach((line, index) => {
+    if (index === 0) {
+      commands.push(
+        `1 0 0 1 ${(x + padding).toFixed(2)} ${(
+          y +
+          height -
+          padding -
+          size
+        ).toFixed(2)} Tm`,
+      );
+    } else {
+      commands.push(`0 -${leading} Td`);
+    }
+    commands.push(`${font.encodeText(line).toString()} Tj`);
+  });
+  commands.push('ET', 'Q');
+
+  const appearance = document.context.stream(commands.join('\n'), {
+    Type: PDFName.of('XObject'),
+    Subtype: PDFName.of('Form'),
+    BBox: [x, y, x + width, y + height],
+    Resources: document.context.obj({
+      Font: { F1: font.ref },
+    }),
+  });
+
+  dict.set(PDFName.of('DA'), PDFString.of(`/F1 ${size} Tf 0 g`));
+  dict.set(PDFName.of('Q'), PDFNumber.of(0));
+  dict.set(
+    PDFName.of('AP'),
+    document.context.obj({
+      N: document.context.register(appearance),
+    }),
+  );
+}
+
+/**
+ * Add notes, text markup, ink, and free text to the rebuilt document.
  *
  * Drafts carry a plan entry key instead of a page number, so annotations stay
  * with their page when pages are reordered or duplicated. Coordinates are in
@@ -732,6 +893,7 @@ function addAnnotationDrafts(
   plan: PagePlan,
   drafts: AnnotationDraft[],
   pdfLib: typeof import('pdf-lib'),
+  freeTextFont: PDFFont | null,
 ): void {
   const { PDFHexString, PDFName, PDFNumber } = pdfLib;
   const pageIndexByKey = new Map(
@@ -767,6 +929,18 @@ function addAnnotationDrafts(
 
     if (draft.kind === 'note') {
       dict.set(PDFName.of('Name'), PDFName.of('Comment'));
+    } else if (draft.kind === 'text') {
+      dict.set(PDFName.of('Border'), document.context.obj([0, 0, 0]));
+      if (freeTextFont) {
+        writeFreeTextAppearance(
+          document,
+          dict,
+          draft.contents,
+          rect,
+          freeTextFont,
+          pdfLib,
+        );
+      }
     } else if (draft.kind === 'ink') {
       dict.set(PDFName.of('InkList'), document.context.obj(draft.inkLists));
       dict.set(PDFName.of('Border'), document.context.obj([0, 0, 2]));
