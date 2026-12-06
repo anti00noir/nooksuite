@@ -55,6 +55,7 @@ import {
   quadToViewportLine,
   readPageAnnotations,
   rectToViewport,
+  resizeQuads,
   squigglyPoints,
   translateQuads,
   translateRects,
@@ -63,6 +64,7 @@ import {
   type DisplayAnnotation,
   type MarkupKind,
   type PageAnnotation,
+  type PdfGeometry,
 } from './lib/pdf-annotations';
 import {
   applyFormChanges,
@@ -103,6 +105,7 @@ function toSavedChange(
   deleted: boolean,
   nextContents: string,
   move?: AnnotationMove,
+  geometry?: PdfGeometry,
 ): SavedAnnotationChange {
   return {
     id: annotation.id,
@@ -115,6 +118,7 @@ function toSavedChange(
     deleted,
     nextContents,
     move,
+    geometry,
   };
 }
 
@@ -179,6 +183,9 @@ export function PdfViewer({
   const [savedMoves, setSavedMoves] = useState<Record<string, AnnotationMove>>(
     {},
   );
+  const [savedGeometry, setSavedGeometry] = useState<
+    Record<string, PdfGeometry>
+  >({});
   const [removedSaved, setRemovedSaved] = useState<string[]>([]);
   const [tool, setTool] = useState<AnnotationTool>('select');
   const [showAnnotations, setShowAnnotations] = useState(false);
@@ -206,23 +213,25 @@ export function PdfViewer({
       }
 
       const move = savedMoves[annotation.id];
+      const geometry = savedGeometry[annotation.id];
       const contentsChanged =
         savedEdits[annotation.id] !== undefined &&
         savedEdits[annotation.id] !== annotation.contents;
-      if (!contentsChanged && !hasMove(move)) continue;
+      if (!contentsChanged && !hasMove(move) && !geometry) continue;
 
       changes.push(
         toSavedChange(
           annotation,
           false,
           savedEdits[annotation.id] ?? annotation.contents,
-          hasMove(move) ? move : undefined,
+          !geometry && hasMove(move) ? move : undefined,
+          geometry,
         ),
       );
     }
 
     return changes;
-  }, [annotations, removedSaved, savedEdits, savedMoves]);
+  }, [annotations, removedSaved, savedEdits, savedMoves, savedGeometry]);
   const annotationDirty = drafts.length > 0 || savedChanges.length > 0;
   const dirty = planDirty || formDirty || annotationDirty;
   const pageCount = plan.length;
@@ -267,7 +276,8 @@ export function PdfViewer({
       if (page === undefined) continue;
       const contents = savedEdits[annotation.id] ?? annotation.contents;
       const move = savedMoves[annotation.id];
-      const moved = hasMove(move);
+      const geometry = savedGeometry[annotation.id];
+      const moved = !geometry && hasMove(move);
       const contentsChanged =
         savedEdits[annotation.id] !== undefined &&
         savedEdits[annotation.id] !== annotation.contents;
@@ -275,13 +285,17 @@ export function PdfViewer({
         ...annotation,
         page,
         contents,
-        rects: moved
-          ? translateRects(annotation.rects, move.dx, move.dy)
-          : annotation.rects,
-        quads: moved
-          ? translateQuads(annotation.quads, move.dx, move.dy)
-          : annotation.quads,
-        edited: contentsChanged || moved,
+        rects: geometry
+          ? geometry.rects
+          : moved
+            ? translateRects(annotation.rects, move.dx, move.dy)
+            : annotation.rects,
+        quads: geometry
+          ? geometry.quads
+          : moved
+            ? translateQuads(annotation.quads, move.dx, move.dy)
+            : annotation.quads,
+        edited: contentsChanged || moved || !!geometry,
       });
     }
     for (const draft of drafts) {
@@ -300,7 +314,15 @@ export function PdfViewer({
       });
     }
     return shown;
-  }, [annotations, drafts, plan, removedSavedSet, savedEdits, savedMoves]);
+  }, [
+    annotations,
+    drafts,
+    plan,
+    removedSavedSet,
+    savedEdits,
+    savedMoves,
+    savedGeometry,
+  ]);
 
   const currentAnnotations = useMemo(
     () => displayAnnotations.filter((item) => item.page === pageNumber - 1),
@@ -333,6 +355,7 @@ export function PdfViewer({
     setDrafts([]);
     setSavedEdits({});
     setSavedMoves({});
+    setSavedGeometry({});
     setRemovedSaved([]);
     setTool('select');
     setSelectedId(null);
@@ -564,6 +587,7 @@ export function PdfViewer({
       setDrafts([]);
       setSavedEdits({});
       setSavedMoves({});
+      setSavedGeometry({});
       setRemovedSaved([]);
       setSelectedId(null);
       setTool('select');
@@ -797,6 +821,21 @@ export function PdfViewer({
 
     if (!annotations.some((annotation) => annotation.id === id)) return;
 
+    if (savedGeometry[id]) {
+      setSavedGeometry((current) => {
+        const geometry = current[id];
+        if (!geometry) return current;
+        return {
+          ...current,
+          [id]: {
+            rects: translateRects(geometry.rects, dx, dy),
+            quads: translateQuads(geometry.quads, dx, dy),
+          },
+        };
+      });
+      return;
+    }
+
     setSavedMoves((current) => {
       const previous = current[id] ?? { dx: 0, dy: 0 };
       const next = { dx: previous.dx + dx, dy: previous.dy + dy };
@@ -804,6 +843,29 @@ export function PdfViewer({
       if (hasMove(next)) updated[id] = next;
       else delete updated[id];
       return updated;
+    });
+  }
+
+  function resizeAnnotation(id: string, geometry: PdfGeometry) {
+    if (drafts.some((draft) => draft.id === id)) {
+      setDrafts((current) =>
+        current.map((draft) =>
+          draft.id === id
+            ? { ...draft, rects: geometry.rects, quads: geometry.quads }
+            : draft,
+        ),
+      );
+      return;
+    }
+
+    if (!annotations.some((annotation) => annotation.id === id)) return;
+
+    setSavedGeometry((current) => ({ ...current, [id]: geometry }));
+    setSavedMoves((current) => {
+      if (!(id in current)) return current;
+      const next = { ...current };
+      delete next[id];
+      return next;
     });
   }
 
@@ -815,6 +877,7 @@ export function PdfViewer({
     setDrafts([]);
     setSavedEdits({});
     setSavedMoves({});
+    setSavedGeometry({});
     setRemovedSaved([]);
     setSelectedId(null);
     setTool('select');
@@ -1071,6 +1134,7 @@ export function PdfViewer({
                     onAddMarkup={addMarkup}
                     onSelect={setSelectedId}
                     onMoveAnnotation={moveAnnotation}
+                    onResizeAnnotation={resizeAnnotation}
                   />
                 )}
               </div>
@@ -1135,7 +1199,26 @@ type AnnotationLayerProps = {
   ) => void;
   onSelect: (id: string | null) => void;
   onMoveAnnotation: (id: string, dx: number, dy: number) => void;
+  onResizeAnnotation: (id: string, geometry: PdfGeometry) => void;
 };
+
+type ResizeCorner = 'nw' | 'ne' | 'sw' | 'se';
+
+function oppositeAnchor(
+  box: { left: number; top: number; width: number; height: number },
+  corner: ResizeCorner,
+) {
+  return {
+    x:
+      corner === 'nw' || corner === 'sw'
+        ? box.left + box.width
+        : box.left,
+    y:
+      corner === 'nw' || corner === 'ne'
+        ? box.top + box.height
+        : box.top,
+  };
+}
 
 function AnnotationLayer({
   viewport,
@@ -1146,7 +1229,9 @@ function AnnotationLayer({
   onAddMarkup,
   onSelect,
   onMoveAnnotation,
+  onResizeAnnotation,
 }: AnnotationLayerProps) {
+  const layerRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{
     start: { x: number; y: number };
     end: { x: number; y: number };
@@ -1156,12 +1241,21 @@ function AnnotationLayer({
     lastX: number;
     lastY: number;
   } | null>(null);
+  const resizeRef = useRef<{
+    id: string;
+    corner: ResizeCorner;
+    anchor: { x: number; y: number };
+    startBox: { left: number; top: number; width: number; height: number };
+    quads: DisplayAnnotation['quads'];
+  } | null>(null);
 
-  function pointOf(event: ReactPointerEvent<HTMLDivElement>) {
-    const rect = event.currentTarget.getBoundingClientRect();
+  function pointOf(event: ReactPointerEvent) {
+    const rect = layerRef.current?.getBoundingClientRect();
+    const left = rect?.left ?? 0;
+    const top = rect?.top ?? 0;
     return {
-      x: Math.min(viewport.width, Math.max(0, event.clientX - rect.left)),
-      y: Math.min(viewport.height, Math.max(0, event.clientY - rect.top)),
+      x: Math.min(viewport.width, Math.max(0, event.clientX - left)),
+      y: Math.min(viewport.height, Math.max(0, event.clientY - top)),
     };
   }
 
@@ -1227,6 +1321,69 @@ function AnnotationLayer({
   function endMove(event: ReactPointerEvent) {
     if (!moveRef.current) return;
     moveRef.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  }
+
+  function startResize(
+    event: ReactPointerEvent,
+    annotation: DisplayAnnotation,
+    corner: ResizeCorner,
+  ) {
+    if (event.button !== 0) return;
+    event.stopPropagation();
+    onSelect(annotation.id);
+
+    if (tool !== 'select' || annotation.quads.length === 0) return;
+    const box = boxOf(annotation);
+    if (!box || box.width <= 0 || box.height <= 0) return;
+
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    resizeRef.current = {
+      id: annotation.id,
+      corner,
+      anchor: oppositeAnchor(box, corner),
+      startBox: box,
+      quads: annotation.quads,
+    };
+  }
+
+  function resizePointer(event: ReactPointerEvent) {
+    const active = resizeRef.current;
+    if (!active) return;
+
+    const point = pointOf(event);
+    const minSize = 6;
+    const { anchor, startBox, corner } = active;
+
+    const width =
+      corner === 'nw' || corner === 'sw'
+        ? anchor.x - Math.min(point.x, anchor.x - minSize)
+        : Math.max(point.x, anchor.x + minSize) - anchor.x;
+    const height =
+      corner === 'nw' || corner === 'ne'
+        ? anchor.y - Math.min(point.y, anchor.y - minSize)
+        : Math.max(point.y, anchor.y + minSize) - anchor.y;
+
+    if (width <= 0 || height <= 0) return;
+
+    onResizeAnnotation(
+      active.id,
+      resizeQuads(
+        viewport,
+        active.quads,
+        anchor,
+        width / startBox.width,
+        height / startBox.height,
+      ),
+    );
+  }
+
+  function endResize(event: ReactPointerEvent) {
+    if (!resizeRef.current) return;
+    resizeRef.current = null;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
@@ -1323,6 +1480,7 @@ function AnnotationLayer({
 
   return (
     <div
+      ref={layerRef}
       className={`pdf-annotation-layer${drawing ? ' is-drawing' : ' is-selecting'}`}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -1424,6 +1582,41 @@ function AnnotationLayer({
                 );
               });
             })}
+
+        {tool === 'select' &&
+          annotations.map((annotation) => {
+            if (annotation.id !== selectedId) return null;
+            if (annotation.quads.length === 0) return null;
+            const box = boxOf(annotation);
+            if (!box) return null;
+
+            const size = 9;
+            const corners = [
+              ['nw', box.left, box.top],
+              ['ne', box.left + box.width, box.top],
+              ['sw', box.left, box.top + box.height],
+              ['se', box.left + box.width, box.top + box.height],
+            ] as const;
+
+            return corners.map(([corner, x, y]) => (
+              <rect
+                key={`resize-${annotation.id}-${corner}`}
+                className="pdf-annotation-resize"
+                data-corner={corner}
+                x={x - size / 2}
+                y={y - size / 2}
+                width={size}
+                height={size}
+                rx={2}
+                onPointerDown={(event) =>
+                  startResize(event, annotation, corner)
+                }
+                onPointerMove={resizePointer}
+                onPointerUp={endResize}
+                onPointerCancel={endResize}
+              />
+            ));
+          })}
 
         {dragRect && tool === 'highlight' && (
           <rect

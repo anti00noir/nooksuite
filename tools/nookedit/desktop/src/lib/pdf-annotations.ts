@@ -130,6 +130,11 @@ function quadToRect(quad: PdfQuad): PdfRect {
   return [x, y, Math.max(...xs) - x, Math.max(...ys) - y];
 }
 
+/** Axis-aligned bounds for each quad. */
+export function quadsToRects(quads: PdfQuad[]): PdfRect[] {
+  return quads.map(quadToRect);
+}
+
 function quadsFromData(data: AnnotationData): PdfQuad[] {
   const raw = data.quadPoints;
   if (!raw || raw.length < 8) return [];
@@ -343,6 +348,45 @@ export function translateQuads(
         quad[7] + dy,
       ] as PdfQuad,
   );
+}
+
+/** Geometry in PDF space for a resized annotation. */
+export type PdfGeometry = {
+  rects: PdfRect[];
+  quads: PdfQuad[];
+};
+
+/**
+ * Scale quads about a viewport-space anchor.
+ *
+ * Each corner is converted to viewport space, scaled, and converted back, so
+ * the result stays correct when the page is rotated. Only markup is resized,
+ * and markup always carries quads.
+ */
+export function resizeQuads(
+  viewport: PageViewport,
+  quads: PdfQuad[],
+  anchor: { x: number; y: number },
+  scaleX: number,
+  scaleY: number,
+): PdfGeometry {
+  const resized = quads.map((quad) => {
+    const values: number[] = [];
+    for (let index = 0; index < 8; index += 2) {
+      const [viewX, viewY] = viewport.convertToViewportPoint(
+        quad[index],
+        quad[index + 1],
+      );
+      const [pdfX, pdfY] = viewport.convertToPdfPoint(
+        anchor.x + (viewX - anchor.x) * scaleX,
+        anchor.y + (viewY - anchor.y) * scaleY,
+      );
+      values.push(pdfX, pdfY);
+    }
+    return values as PdfQuad;
+  });
+
+  return { rects: quadsToRects(resized), quads: resized };
 }
 
 /** Convert a PDF-space rect to CSS pixels inside a rendered page. */

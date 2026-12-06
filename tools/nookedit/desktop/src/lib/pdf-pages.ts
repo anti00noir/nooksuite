@@ -13,10 +13,16 @@ import type {
 import type {
   AnnotationDraft,
   AnnotationKind,
+  PdfGeometry,
   PdfQuad,
   PdfRect,
 } from './pdf-annotations';
-import { annotationSubtype, colorToRgb, translateQuads, translateRects } from './pdf-annotations';
+import {
+  annotationSubtype,
+  colorToRgb,
+  translateQuads,
+  translateRects,
+} from './pdf-annotations';
 import { pdfjs } from './pdf';
 
 /**
@@ -56,6 +62,8 @@ export type SavedAnnotationChange = {
   nextContents: string;
   /** PDF-space offset when the annotation has been moved. */
   move?: { dx: number; dy: number };
+  /** Final geometry when the annotation has been resized. */
+  geometry?: PdfGeometry;
 };
 
 export type PlanState = {
@@ -541,69 +549,82 @@ function applySavedAnnotationChanges(
 
       if (!targetDict || targetIndex < 0) continue;
 
+      const dict = targetDict;
+
       if (!change.deleted) {
         if (change.nextContents !== change.contents) {
           if (change.nextContents) {
-            targetDict.set(
+            dict.set(
               PDFName.of('Contents'),
               PDFHexString.fromText(change.nextContents),
             );
           } else {
-            targetDict.delete(PDFName.of('Contents'));
+            dict.delete(PDFName.of('Contents'));
           }
         }
 
-        if (change.move) {
-          const quads = quadPointsOf(targetDict, pdfLib);
+        const writeQuads = (quads: PdfQuad[]) => {
+          const xs = quads.flatMap((quad) => [
+            quad[0],
+            quad[2],
+            quad[4],
+            quad[6],
+          ]);
+          const ys = quads.flatMap((quad) => [
+            quad[1],
+            quad[3],
+            quad[5],
+            quad[7],
+          ]);
+          dict.set(
+            PDFName.of('QuadPoints'),
+            document.context.obj(quads.flat()),
+          );
+          dict.set(
+            PDFName.of('Rect'),
+            document.context.obj([
+              Math.min(...xs),
+              Math.min(...ys),
+              Math.max(...xs),
+              Math.max(...ys),
+            ]),
+          );
+        };
+
+        const writeRect = (rect: PdfRect) => {
+          const [x, y, width, height] = rect;
+          dict.set(
+            PDFName.of('Rect'),
+            document.context.obj([x, y, x + width, y + height]),
+          );
+        };
+
+        if (change.geometry) {
+          if (change.geometry.quads.length > 0) {
+            writeQuads(change.geometry.quads);
+          } else if (change.geometry.rects.length > 0) {
+            writeRect(change.geometry.rects[0]);
+          }
+        } else if (change.move) {
+          const quads = quadPointsOf(dict, pdfLib);
           if (quads.length > 0) {
-            const movedQuads = translateQuads(
-              quads,
-              change.move.dx,
-              change.move.dy,
-            );
-            const xs = movedQuads.flatMap((quad) => [
-              quad[0],
-              quad[2],
-              quad[4],
-              quad[6],
-            ]);
-            const ys = movedQuads.flatMap((quad) => [
-              quad[1],
-              quad[3],
-              quad[5],
-              quad[7],
-            ]);
-            targetDict.set(
-              PDFName.of('QuadPoints'),
-              document.context.obj(movedQuads.flat()),
-            );
-            targetDict.set(
-              PDFName.of('Rect'),
-              document.context.obj([
-                Math.min(...xs),
-                Math.min(...ys),
-                Math.max(...xs),
-                Math.max(...ys),
-              ]),
+            writeQuads(
+              translateQuads(quads, change.move.dx, change.move.dy),
             );
           } else {
-            const rect = rectOf(targetDict, pdfLib);
+            const rect = rectOf(dict, pdfLib);
             if (rect) {
               const [moved] = translateRects(
                 [rect],
                 change.move.dx,
                 change.move.dy,
               );
-              const [x, y, width, height] = moved;
-              targetDict.set(
-                PDFName.of('Rect'),
-                document.context.obj([x, y, x + width, y + height]),
-              );
+              writeRect(moved);
             }
           }
         }
 
-        targetDict.set(PDFName.of('M'), modified);
+        dict.set(PDFName.of('M'), modified);
         continue;
       }
 

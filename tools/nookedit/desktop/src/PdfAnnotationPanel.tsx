@@ -119,7 +119,7 @@ export function PdfAnnotationPanel({
         ) : (
           <p className="pdf-annotation-hint">
             Select an annotation to edit its comment, drag it to move, or
-            delete it.
+            delete it. Drag a markup corner to resize.
           </p>
         )}
       </div>

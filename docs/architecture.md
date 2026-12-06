@@ -217,11 +217,12 @@ than another branch in the viewer.
   a drag into a `QuadPoints` quad.
   Drafts are keyed by page-plan entry, so they follow their page through
   reordering and duplication. Saved note text and markup comments can be
-  edited, any saved annotation deleted, and drafts or saved annotations dragged
-  to move on their page; because pdf.js annotation ids are not stable, the save
-  pass finds the matching PDF dictionary by subtype and geometry, using the
-  original contents and title first and geometry alone as a fallback, then
-  rewrites `Rect` and `QuadPoints` for moves. Saving uses pdf.js: an unchanged
+  edited, any saved annotation deleted, drafts or saved annotations dragged to
+  move on their page, and saved text markup resized from its corners; because
+  pdf.js annotation ids are not stable, the save pass finds the matching PDF
+  dictionary by subtype and geometry, using the original contents and title
+  first and geometry alone as a fallback, then rewrites `Rect` and `QuadPoints`
+  for moves and resizes. Saving uses pdf.js: an unchanged
   page plan goes through `saveDocument()`, which writes an incremental update
   and keeps every catalog entry intact. A changed plan first bakes pending form
   values, rebuilds the page tree with `extractPages()`, then uses pdf-lib to
@@ -275,9 +276,10 @@ PDF form filling covers AcroForm text, checkbox, radio, and choice widgets on
 the pages included in the plan. Annotations cover sticky notes and text markup
 (highlight, underline, strikeout, and squiggly); existing notes and markup are
 read back and shown, saved note text and markup comments can be edited, any
-saved annotation deleted, and annotations dragged to move. Annotation geometry
-cannot be resized. Ink, free-text boxes, replies, and other annotation types
-are not created. XFA forms and signature fields are not supported. When a page is
+saved annotation deleted, annotations dragged to move, and text markup resized
+from its corners. Note geometry cannot be resized, and annotations cannot be
+rotated. Ink, free-text boxes, replies, and other annotation types are not
+created. XFA forms and signature fields are not supported. When a page is
 duplicated, its widgets and its already-saved annotations are presented on the
 first copy only, even though the rewritten PDF contains both copies. Page edits
 rebuild the document through pdf.js, so catalog features that `extractPages()`

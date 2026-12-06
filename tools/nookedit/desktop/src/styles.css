@@ -1636,6 +1636,23 @@ button.back {
   cursor: grabbing;
 }
 
+.pdf-annotation-svg .pdf-annotation-resize {
+  fill: #fff;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  pointer-events: all;
+}
+
+.pdf-annotation-resize[data-corner='nw'],
+.pdf-annotation-resize[data-corner='se'] {
+  cursor: nwse-resize;
+}
+
+.pdf-annotation-resize[data-corner='ne'],
+.pdf-annotation-resize[data-corner='sw'] {
+  cursor: nesw-resize;
+}
+
 .pdf-annotation-svg .pdf-annotation-drag {
   fill: rgba(255, 213, 74, 0.22);
   fill-opacity: 1;
