@@ -412,6 +412,7 @@ export async function runHeadless(config: HeadlessConfig) {
 
       const {
         createHighlightDraft,
+        createInkDraft,
         createMarkupDraft,
         createNoteDraft,
         readPageAnnotations,
@@ -486,12 +487,20 @@ export async function runHeadless(config: HeadlessConfig) {
       squiggly.quads = resizedSquiggly.quads;
       squiggly.rects = resizedSquiggly.rects;
 
+      const ink = createInkDraft(
+        'ink-1',
+        firstPlan[0].key,
+        0,
+        [70, 150, 110, 120, 150, 165, 190, 130, 230, 170],
+      );
+      ink.contents = 'Draft ink comment';
+
       const firstBytes = await buildEditedPdfBytes(
         first.pdf,
         firstPlan,
         first.pdf.numPages,
         false,
-        [note, highlight, underline, strikeout, squiggly],
+        [note, highlight, underline, strikeout, squiggly, ink],
       );
       await first.task.destroy();
       await api.saveDocumentBytes(root, record.id, firstBytes);
@@ -514,6 +523,7 @@ export async function runHeadless(config: HeadlessConfig) {
       const savedSquiggly = savedAnnotations.find(
         (item) => item.kind === 'squiggly',
       );
+      const savedInk = savedAnnotations.find((item) => item.kind === 'ink');
       const highlightSaved = savedAnnotations.some(
         (item) => item.kind === 'highlight' && item.page === 1,
       );
@@ -538,6 +548,15 @@ export async function runHeadless(config: HeadlessConfig) {
         savedSquiggly.quads.length === 1 &&
         savedSquiggly.quads[0].every(
           (value, index) => Math.abs(value - squiggly.quads[0][index]) <= 0.5,
+        );
+      const inkSaved =
+        !!savedInk &&
+        savedInk.page === 0 &&
+        savedInk.contents === 'Draft ink comment' &&
+        savedInk.inkLists.length === 1 &&
+        savedInk.inkLists[0].length === ink.inkLists[0].length &&
+        savedInk.inkLists[0].every(
+          (value, index) => Math.abs(value - ink.inkLists[0][index]) <= 0.5,
         );
 
       // Rotate the annotated page and move it to the end. The old note, the
@@ -593,6 +612,7 @@ export async function runHeadless(config: HeadlessConfig) {
       const movedStrikeout = editedAnnotations.find(
         (item) => item.kind === 'strikeout',
       );
+      const movedInk = editedAnnotations.find((item) => item.kind === 'ink');
       // Resize the saved highlight from its top-left corner in the document
       // that is about to be rebuilt.
       let resizedHighlight: ReturnType<typeof resizeQuads> | null = null;
@@ -673,6 +693,20 @@ export async function runHeadless(config: HeadlessConfig) {
           move: { dx: 0, dy: -20 },
         });
       }
+      if (movedInk) {
+        savedChanges.push({
+          id: movedInk.id,
+          page: movedInk.page,
+          kind: movedInk.kind,
+          rects: movedInk.rects,
+          quads: movedInk.quads,
+          contents: movedInk.contents,
+          title: movedInk.title,
+          deleted: false,
+          nextContents: 'Edited ink comment',
+          move: { dx: 12, dy: -18 },
+        });
+      }
 
       const changePlan = planReducer(
         {
@@ -703,6 +737,9 @@ export async function runHeadless(config: HeadlessConfig) {
       );
       const changedHighlight = changedAnnotations.find(
         (item) => item.kind === 'highlight',
+      );
+      const changedInk = changedAnnotations.find(
+        (item) => item.kind === 'ink',
       );
       const noteEdited = changedNote?.page === lastPage;
       const underlineDeleted = !changedAnnotations.some(
@@ -746,6 +783,21 @@ export async function runHeadless(config: HeadlessConfig) {
           (value, index) =>
             Math.abs(value - resizedHighlight!.quads[0][index]) <= 0.5,
         );
+      const inkEdited = changedInk?.contents === 'Edited ink comment';
+      const inkMoved =
+        !!changedInk &&
+        !!movedInk &&
+        changedInk.inkLists.length === 1 &&
+        movedInk.inkLists.length === 1 &&
+        changedInk.inkLists[0].length === movedInk.inkLists[0].length &&
+        changedInk.inkLists[0].every(
+          (value, index) =>
+            Math.abs(
+              value -
+                (movedInk.inkLists[0][index] +
+                  (index % 2 === 0 ? 12 : -18)),
+            ) <= 0.5,
+        );
 
       report.pdfAnnotations = {
         savedCount: savedAnnotations.length,
@@ -757,6 +809,7 @@ export async function runHeadless(config: HeadlessConfig) {
         noteDraftMoved,
         strikeoutDraftMoved,
         squigglyDraftResized,
+        inkSaved,
         rotationAfterMove: rotations[lastPage] ?? null,
         editedCount: editedAnnotations.length,
         noteFollowedPage: followed?.page === lastPage,
@@ -770,6 +823,8 @@ export async function runHeadless(config: HeadlessConfig) {
         noteMoved,
         strikeoutMoved,
         highlightResized,
+        inkEdited,
+        inkMoved,
         annotationsSurvived:
           noteSaved &&
           highlightSaved &&
@@ -778,6 +833,7 @@ export async function runHeadless(config: HeadlessConfig) {
           noteDraftMoved &&
           strikeoutDraftMoved &&
           squigglyDraftResized &&
+          inkSaved &&
           rotations[lastPage] === 90 &&
           followed?.page === lastPage &&
           originalNote?.page === lastPage &&
@@ -788,7 +844,9 @@ export async function runHeadless(config: HeadlessConfig) {
           strikeoutEdited &&
           noteMoved &&
           strikeoutMoved &&
-          highlightResized,
+          highlightResized &&
+          inkEdited &&
+          inkMoved,
       };
 
       await changed.task.destroy();

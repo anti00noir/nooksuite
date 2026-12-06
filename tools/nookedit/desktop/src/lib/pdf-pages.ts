@@ -14,12 +14,14 @@ import type {
   AnnotationDraft,
   AnnotationKind,
   PdfGeometry,
+  PdfInkPath,
   PdfQuad,
   PdfRect,
 } from './pdf-annotations';
 import {
   annotationSubtype,
   colorToRgb,
+  translateInkLists,
   translateQuads,
   translateRects,
 } from './pdf-annotations';
@@ -434,6 +436,26 @@ function quadPointsOf(
   return quads;
 }
 
+function inkListsOf(
+  dict: PDFDict,
+  pdfLib: typeof import('pdf-lib'),
+): PdfInkPath[] {
+  const array = dict.lookupMaybe(
+    pdfLib.PDFName.of('InkList'),
+    pdfLib.PDFArray,
+  );
+  if (!array) return [];
+
+  const lists: PdfInkPath[] = [];
+  for (let index = 0; index < array.size(); index += 1) {
+    const list = array.lookupMaybe(index, pdfLib.PDFArray);
+    if (!list) continue;
+    const values = numbersOf(list, 0, list.size(), pdfLib);
+    if (values && values.length >= 4) lists.push(values);
+  }
+  return lists;
+}
+
 function rectOf(
   dict: PDFDict,
   pdfLib: typeof import('pdf-lib'),
@@ -606,6 +628,18 @@ function applySavedAnnotationChanges(
             writeRect(change.geometry.rects[0]);
           }
         } else if (change.move) {
+          if (change.kind === 'ink') {
+            const paths = inkListsOf(dict, pdfLib);
+            if (paths.length > 0) {
+              dict.set(
+                PDFName.of('InkList'),
+                document.context.obj(
+                  translateInkLists(paths, change.move.dx, change.move.dy),
+                ),
+              );
+            }
+          }
+
           const quads = quadPointsOf(dict, pdfLib);
           if (quads.length > 0) {
             writeQuads(
@@ -642,7 +676,52 @@ function applySavedAnnotationChanges(
 }
 
 /**
- * Add notes and highlights to the rebuilt document.
+ * Appearance stream for an ink annotation.
+ *
+ * The form's BBox equals the annotation Rect and the paths use page
+ * coordinates, so other viewers paint the strokes in the right place. Moving
+ * the annotation later only moves its Rect; the existing appearance follows.
+ */
+function inkAppearance(
+  document: PDFDocument,
+  paths: PdfInkPath[],
+  rect: PdfRect,
+  color: string,
+  pdfLib: typeof import('pdf-lib'),
+) {
+  const { PDFName } = pdfLib;
+  const [x, y, width, height] = rect;
+  const [red, green, blue] = colorToRgb(color);
+  const commands = [
+    'q',
+    '2 w',
+    `${red.toFixed(3)} ${green.toFixed(3)} ${blue.toFixed(3)} RG`,
+    '1 J',
+    '1 j',
+  ];
+
+  for (const path of paths) {
+    for (let index = 0; index + 1 < path.length; index += 2) {
+      commands.push(
+        `${path[index].toFixed(2)} ${path[index + 1].toFixed(2)} ${
+          index === 0 ? 'm' : 'l'
+        }`,
+      );
+    }
+    commands.push('S');
+  }
+  commands.push('Q');
+
+  return document.context.stream(commands.join('\n'), {
+    Type: PDFName.of('XObject'),
+    Subtype: PDFName.of('Form'),
+    BBox: [x, y, x + width, y + height],
+    Resources: document.context.obj({}),
+  });
+}
+
+/**
+ * Add notes, text markup, and ink to the rebuilt document.
  *
  * Drafts carry a plan entry key instead of a page number, so annotations stay
  * with their page when pages are reordered or duplicated. Coordinates are in
@@ -688,6 +767,22 @@ function addAnnotationDrafts(
 
     if (draft.kind === 'note') {
       dict.set(PDFName.of('Name'), PDFName.of('Comment'));
+    } else if (draft.kind === 'ink') {
+      dict.set(PDFName.of('InkList'), document.context.obj(draft.inkLists));
+      dict.set(PDFName.of('Border'), document.context.obj([0, 0, 2]));
+      const appearance = inkAppearance(
+        document,
+        draft.inkLists,
+        rect,
+        draft.color,
+        pdfLib,
+      );
+      dict.set(
+        PDFName.of('AP'),
+        document.context.obj({
+          N: document.context.register(appearance),
+        }),
+      );
     } else {
       const quad = draft.quads[0] ?? [x, top, right, top, x, y, right, y];
       dict.set(PDFName.of('QuadPoints'), document.context.obj(quad));

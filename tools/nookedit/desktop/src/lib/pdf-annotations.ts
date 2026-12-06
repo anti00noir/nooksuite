@@ -15,7 +15,10 @@ export type PdfQuad = [
 /** Text markup annotations the viewer can create and display. */
 export type MarkupKind = 'highlight' | 'underline' | 'strikeout' | 'squiggly';
 
-export type AnnotationKind = 'note' | MarkupKind;
+export type AnnotationKind = 'note' | MarkupKind | 'ink';
+
+/** A flat list of PDF-space x/y pairs for one ink stroke. */
+export type PdfInkPath = number[];
 
 /** The active pointer tool in the viewer. */
 export type AnnotationTool = 'select' | AnnotationKind;
@@ -28,6 +31,7 @@ export type PageAnnotation = {
   page: number;
   rects: PdfRect[];
   quads: PdfQuad[];
+  inkLists: PdfInkPath[];
   contents: string;
   title: string;
   /** CSS color for the overlay. */
@@ -45,6 +49,7 @@ export type AnnotationDraft = {
   kind: AnnotationKind;
   rects: PdfRect[];
   quads: PdfQuad[];
+  inkLists: PdfInkPath[];
   contents: string;
   color: string;
 };
@@ -68,6 +73,9 @@ export type NoteDraftBox = {
 
 const NOTE_COLOR = '#f2c14e';
 
+/** Overlay color for ink strokes. */
+export const INK_COLOR = '#c792ea';
+
 /** Overlay colors, one per text-markup kind. */
 export const MARKUP_COLORS: Record<MarkupKind, string> = {
   highlight: '#ffd54a',
@@ -82,6 +90,7 @@ export const ANNOTATION_LABELS: Record<AnnotationKind, string> = {
   underline: 'Underline',
   strikeout: 'Strikeout',
   squiggly: 'Squiggly',
+  ink: 'Ink',
 };
 
 /** PDF annotation subtype names, keyed by viewer kind. */
@@ -91,6 +100,7 @@ const KIND_TO_SUBTYPE: Record<AnnotationKind, string> = {
   underline: 'Underline',
   strikeout: 'StrikeOut',
   squiggly: 'Squiggly',
+  ink: 'Ink',
 };
 
 const SUBTYPE_TO_KIND: Record<string, AnnotationKind> = {
@@ -99,6 +109,7 @@ const SUBTYPE_TO_KIND: Record<string, AnnotationKind> = {
   Underline: 'underline',
   StrikeOut: 'strikeout',
   Squiggly: 'squiggly',
+  Ink: 'ink',
 };
 
 type AnnotationData = {
@@ -106,6 +117,7 @@ type AnnotationData = {
   subtype?: string;
   rect?: number[];
   quadPoints?: ArrayLike<number>;
+  inkLists?: ArrayLike<ArrayLike<number>>;
   contents?: string;
   contentsObj?: { str?: string };
   titleObj?: { str?: string };
@@ -153,6 +165,37 @@ function quadsFromData(data: AnnotationData): PdfQuad[] {
     ]);
   }
   return quads;
+}
+
+function inkListsFromData(data: AnnotationData): PdfInkPath[] {
+  const raw = data.inkLists;
+  if (!raw) return [];
+
+  const lists: PdfInkPath[] = [];
+  for (const list of Array.from(raw)) {
+    const values = Array.from(list, Number).filter(Number.isFinite);
+    if (values.length >= 4) lists.push(values);
+  }
+  return lists;
+}
+
+/** Bounds of ink strokes, optionally expanded by stroke padding. */
+function inkToRect(paths: PdfInkPath[], pad = 0): PdfRect | null {
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const path of paths) {
+    for (let index = 0; index + 1 < path.length; index += 2) {
+      xs.push(path[index]);
+      ys.push(path[index + 1]);
+    }
+  }
+  if (xs.length === 0) return null;
+
+  const left = Math.min(...xs) - pad;
+  const top = Math.min(...ys) - pad;
+  const right = Math.max(...xs) + pad;
+  const bottom = Math.max(...ys) + pad;
+  return [left, top, right - left, bottom - top];
 }
 
 function cssColor(
@@ -205,13 +248,21 @@ export async function readPageAnnotations(
       if (!kind) continue;
 
       const isNote = kind === 'note';
-      const quads = isNote ? [] : quadsFromData(data);
+      const isInk = kind === 'ink';
+      const quads = isNote || isInk ? [] : quadsFromData(data);
+      const inkLists = isInk ? inkListsFromData(data) : [];
       const rect = rectFromPdf(data.rect);
-      const rects = quads.length > 0
-        ? quads.map(quadToRect)
-        : rect
-          ? [rect]
-          : [];
+      let rects: PdfRect[];
+      if (quads.length > 0) {
+        rects = quads.map(quadToRect);
+      } else if (rect) {
+        rects = [rect];
+      } else if (isInk) {
+        const fallback = inkToRect(inkLists, 3);
+        rects = fallback ? [fallback] : [];
+      } else {
+        rects = [];
+      }
 
       if (rects.length === 0) continue;
 
@@ -221,11 +272,15 @@ export async function readPageAnnotations(
         page: pageIndex,
         rects,
         quads,
+        inkLists,
         contents: textOf(data.contentsObj?.str) || textOf(data.contents),
         title: textOf(data.titleObj?.str),
         color: isNote
           ? NOTE_COLOR
-          : cssColor(data.color, MARKUP_COLORS[kind]),
+          : cssColor(
+              data.color,
+              isInk ? INK_COLOR : MARKUP_COLORS[kind],
+            ),
         draft: false,
       });
     }
@@ -249,6 +304,7 @@ export function createNoteDraft(
     kind: 'note',
     rects: [[point[0], point[1], size, size]],
     quads: [],
+    inkLists: [],
     contents: '',
     color: NOTE_COLOR,
   };
@@ -303,8 +359,36 @@ export function createMarkupDraft(
     kind,
     rects: [quadToRect(quad)],
     quads: [quad],
+    inkLists: [],
     contents: '',
     color: MARKUP_COLORS[kind],
+  };
+}
+
+/** Build an ink draft from a PDF-space flat x/y path. */
+export function createInkDraft(
+  id: string,
+  entryKey: string,
+  page: number,
+  path: PdfInkPath,
+): AnnotationDraft {
+  const inkLists = [path];
+  const rect = inkToRect(inkLists, 3) ?? [
+    path[0] ?? 0,
+    path[1] ?? 0,
+    1,
+    1,
+  ];
+  return {
+    id,
+    entryKey,
+    page,
+    kind: 'ink',
+    rects: [rect],
+    quads: [],
+    inkLists,
+    contents: '',
+    color: INK_COLOR,
   };
 }
 
@@ -348,6 +432,30 @@ export function translateQuads(
         quad[7] + dy,
       ] as PdfQuad,
   );
+}
+
+/** Move ink strokes by a PDF-space delta. */
+export function translateInkLists(
+  paths: PdfInkPath[],
+  dx: number,
+  dy: number,
+): PdfInkPath[] {
+  return paths.map((path) =>
+    path.map((value, index) => value + (index % 2 === 0 ? dx : dy)),
+  );
+}
+
+/** Convert an ink stroke to SVG points inside a rendered page. */
+export function inkToViewportPoints(
+  viewport: PageViewport,
+  path: PdfInkPath,
+): string {
+  const points: string[] = [];
+  for (let index = 0; index + 1 < path.length; index += 2) {
+    const [x, y] = viewport.convertToViewportPoint(path[index], path[index + 1]);
+    points.push(`${x},${y}`);
+  }
+  return points.join(' ');
 }
 
 /** Geometry in PDF space for a resized annotation. */

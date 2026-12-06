@@ -21,13 +21,14 @@ intentionally deferred or remains a known limitation.
 - **No text editing or reflow.** The PDF scope is viewing, page operations,
   forms, and annotations.
 - **Forms.** XFA forms and signature fields are not supported.
-- **New annotations.** Sticky notes and text markup (highlight, underline,
-  strikeout, and squiggly) are created, and both can carry a comment. Ink,
-  free-text boxes, replies, and other annotation types are not created.
-- **Saved annotations.** Existing notes and text markup are read and displayed,
-  note text and markup comments can be edited, annotations can be dragged to
-  move, text markup can be resized from its corners, and saved annotations can
-  be deleted. Note geometry and annotation rotation cannot be changed.
+- **New annotations.** Sticky notes, text markup (highlight, underline,
+  strikeout, and squiggly), and ink are created, and all can carry a comment.
+  Free-text boxes, replies, and other annotation types are not created.
+- **Saved annotations.** Existing notes, text markup, and ink are read and
+  displayed, note text and annotation comments can be edited, annotations
+  can be dragged to move, text markup can be resized from its corners, and
+  saved annotations can be deleted. Note geometry cannot be resized, ink is
+  move-only, and annotation rotation cannot be changed.
 - **Duplicated pages.** Widgets and already-saved annotations appear on the
   first copy only, even though both copies are in the rewritten PDF.
 - **Page-tree rebuilds.** Page edits rebuild through pdf.js `extractPages()`.

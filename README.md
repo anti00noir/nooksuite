@@ -44,8 +44,8 @@ The on-disk format is specified in
 [`docs/library-format.md`](docs/library-format.md). NookBin now reads the same
 library through the native messaging host in `tools/nookedit/host` and falls
 back to IndexedDB when the host is not installed. PDF form filling plus movable
-notes and movable or resizable text-markup annotations are available in
-NookEdit. See
+notes, movable or resizable text-markup annotations, and drawable ink are
+available in NookEdit. See
 [`docs/architecture.md`](docs/architecture.md) for how
 the pieces fit together and
 [`docs/spikes/p0/README.md`](docs/spikes/p0/README.md) for the feasibility

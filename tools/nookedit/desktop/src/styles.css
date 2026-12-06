@@ -1636,6 +1636,18 @@ button.back {
   cursor: grabbing;
 }
 
+.pdf-annotation-svg .pdf-annotation-ink-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+  cursor: grab;
+}
+
+.pdf-annotation-svg .pdf-annotation-ink-hit:active {
+  cursor: grabbing;
+}
+
 .pdf-annotation-svg .pdf-annotation-resize {
   fill: #fff;
   stroke: var(--accent);

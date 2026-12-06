@@ -48,8 +48,11 @@ import { hasOpenDialog } from './lib/keyboard';
 import { pdfjs } from './lib/pdf';
 import { splitPdfBytes, type PageRange } from './lib/pdf-compose';
 import {
+  createInkDraft,
   createMarkupDraft,
   createNoteDraft,
+  INK_COLOR,
+  inkToViewportPoints,
   MARKUP_COLORS,
   quadToSvgPoints,
   quadToViewportLine,
@@ -57,6 +60,7 @@ import {
   rectToViewport,
   resizeQuads,
   squigglyPoints,
+  translateInkLists,
   translateQuads,
   translateRects,
   type AnnotationDraft,
@@ -295,6 +299,9 @@ export function PdfViewer({
           : moved
             ? translateQuads(annotation.quads, move.dx, move.dy)
             : annotation.quads,
+        inkLists: moved
+          ? translateInkLists(annotation.inkLists, move.dx, move.dy)
+          : annotation.inkLists,
         edited: contentsChanged || moved || !!geometry,
       });
     }
@@ -307,6 +314,7 @@ export function PdfViewer({
         page,
         rects: draft.rects,
         quads: draft.quads,
+        inkLists: draft.inkLists,
         contents: draft.contents,
         title: 'You',
         color: draft.color,
@@ -771,6 +779,19 @@ export function PdfViewer({
     setTool('select');
   }
 
+  function addInk(path: number[]) {
+    if (!entry || path.length < 4) return;
+
+    const id = nextAnnotationId();
+    setDrafts((current) => [
+      ...current,
+      createInkDraft(id, entry.key, entry.source, path),
+    ]);
+    setSelectedId(id);
+    setShowAnnotations(true);
+    setTool('select');
+  }
+
   function removeDraft(id: string) {
     setDrafts((current) => current.filter((draft) => draft.id !== id));
     setSelectedId((current) => (current === id ? null : current));
@@ -812,6 +833,7 @@ export function PdfViewer({
                 ...draft,
                 rects: translateRects(draft.rects, dx, dy),
                 quads: translateQuads(draft.quads, dx, dy),
+                inkLists: translateInkLists(draft.inkLists, dx, dy),
               }
             : draft,
         ),
@@ -1132,6 +1154,7 @@ export function PdfViewer({
                     selectedId={selectedId}
                     onAddNote={addNote}
                     onAddMarkup={addMarkup}
+                    onAddInk={addInk}
                     onSelect={setSelectedId}
                     onMoveAnnotation={moveAnnotation}
                     onResizeAnnotation={resizeAnnotation}
@@ -1197,6 +1220,7 @@ type AnnotationLayerProps = {
     start: { x: number; y: number },
     end: { x: number; y: number },
   ) => void;
+  onAddInk: (path: number[]) => void;
   onSelect: (id: string | null) => void;
   onMoveAnnotation: (id: string, dx: number, dy: number) => void;
   onResizeAnnotation: (id: string, geometry: PdfGeometry) => void;
@@ -1227,6 +1251,7 @@ function AnnotationLayer({
   selectedId,
   onAddNote,
   onAddMarkup,
+  onAddInk,
   onSelect,
   onMoveAnnotation,
   onResizeAnnotation,
@@ -1236,6 +1261,10 @@ function AnnotationLayer({
     start: { x: number; y: number };
     end: { x: number; y: number };
   } | null>(null);
+  const [inkStroke, setInkStroke] = useState<
+    Array<{ x: number; y: number }> | null
+  >(null);
+  const inkRef = useRef<Array<{ x: number; y: number }> | null>(null);
   const moveRef = useRef<{
     id: string;
     lastX: number;
@@ -1400,6 +1429,14 @@ function AnnotationLayer({
       return;
     }
 
+    if (tool === 'ink') {
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      inkRef.current = [point];
+      setInkStroke([point]);
+      return;
+    }
+
     if (tool !== 'select') {
       event.preventDefault();
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -1411,12 +1448,47 @@ function AnnotationLayer({
   }
 
   function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    if (inkRef.current) {
+      const point = pointOf(event);
+      const current = inkRef.current;
+      const last = current[current.length - 1];
+      if (
+        last &&
+        Math.hypot(point.x - last.x, point.y - last.y) < 1.5
+      ) {
+        return;
+      }
+      const next = [...current, point];
+      inkRef.current = next;
+      setInkStroke(next);
+      return;
+    }
+
     if (!drag) return;
     setDrag({ start: drag.start, end: pointOf(event) });
   }
 
   function handlePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
-    if (!drag || tool === 'select' || tool === 'note') return;
+    if (inkRef.current) {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+
+      const points = inkRef.current;
+      inkRef.current = null;
+      setInkStroke(null);
+      if (points.length >= 2) {
+        const path: number[] = [];
+        for (const point of points) {
+          const [x, y] = viewport.convertToPdfPoint(point.x, point.y);
+          path.push(x, y);
+        }
+        onAddInk(path);
+      }
+      return;
+    }
+
+    if (!drag || tool === 'select' || tool === 'note' || tool === 'ink') return;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
@@ -1485,7 +1557,11 @@ function AnnotationLayer({
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      onPointerCancel={() => setDrag(null)}
+      onPointerCancel={() => {
+        setDrag(null);
+        inkRef.current = null;
+        setInkStroke(null);
+      }}
     >
       <svg
         className="pdf-annotation-svg"
@@ -1502,6 +1578,21 @@ function AnnotationLayer({
           ]
             .filter(Boolean)
             .join(' ');
+
+          if (annotation.kind === 'ink') {
+            return annotation.inkLists.map((path, index) => (
+              <polyline
+                key={`${annotation.id}-${index}`}
+                points={inkToViewportPoints(viewport, path)}
+                fill="none"
+                stroke={annotation.color}
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className={className}
+              />
+            ));
+          }
 
           if (annotation.kind === 'highlight') {
             if (annotation.quads.length > 0) {
@@ -1562,6 +1653,19 @@ function AnnotationLayer({
             )
             .map((annotation) => {
               if (annotation.kind === 'note') return null;
+              if (annotation.kind === 'ink') {
+                return annotation.inkLists.map((path, index) => (
+                  <polyline
+                    key={`hit-${annotation.id}-${index}`}
+                    className="pdf-annotation-ink-hit"
+                    points={inkToViewportPoints(viewport, path)}
+                    onPointerDown={(event) => startMove(event, annotation)}
+                    onPointerMove={movePointer}
+                    onPointerUp={endMove}
+                    onPointerCancel={endMove}
+                  />
+                ));
+              }
               return annotation.rects.map((rect, index) => {
                 const box = rectToViewport(viewport, rect);
                 const pad = 5;
@@ -1617,6 +1721,15 @@ function AnnotationLayer({
               />
             ));
           })}
+
+        {inkStroke && inkStroke.length >= 2 && (
+          <polyline
+            className="pdf-annotation-drag-line"
+            points={inkStroke.map((point) => `${point.x},${point.y}`).join(' ')}
+            fill="none"
+            style={{ stroke: INK_COLOR }}
+          />
+        )}
 
         {dragRect && tool === 'highlight' && (
           <rect

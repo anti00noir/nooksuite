@@ -50,6 +50,11 @@ const TOOLS: Array<{
     title: 'Squiggly: pick this tool, then drag across the page',
     hint: 'Drag across the page to add a squiggly underline.',
   },
+  {
+    value: 'ink',
+    title: 'Draw: pick this tool, then draw on the page',
+    hint: 'Draw freely on the page with the pointer.',
+  },
 ];
 
 export function PdfAnnotationPanel({
@@ -127,7 +132,7 @@ export function PdfAnnotationPanel({
       <div className="pdf-annotation-scroll">
         {groups.length === 0 && (
           <p className="pdf-annotation-empty">
-            No notes or markup yet. Pick a tool above, then use the page.
+            No notes, markup, or ink yet. Pick a tool above, then use the page.
           </p>
         )}
 

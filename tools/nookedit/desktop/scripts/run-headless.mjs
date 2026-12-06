@@ -474,6 +474,7 @@ if (report.pdfAnnotations) {
     noteDraftMoved,
     strikeoutDraftMoved,
     squigglyDraftResized,
+    inkSaved,
     rotationAfterMove,
     editedCount,
     noteFollowedPage,
@@ -487,12 +488,14 @@ if (report.pdfAnnotations) {
     noteMoved,
     strikeoutMoved,
     highlightResized,
+    inkEdited,
+    inkMoved,
     annotationsSurvived,
   } = report.pdfAnnotations;
   console.log(
     `pdf annotations: saved=${savedCount} kinds=${JSON.stringify(savedKinds)} ` +
       `note=${noteSaved} highlight=${highlightSaved} markup=${markupSaved} ` +
-      `markupComment=${strikeoutCommentSaved} ` +
+      `markupComment=${strikeoutCommentSaved} ink=${inkSaved} ` +
       `draftMoved=${noteDraftMoved}/${strikeoutDraftMoved} ` +
       `draftResized=${squigglyDraftResized} ` +
       `edited=${editedCount} rotation=${rotationAfterMove} ` +
@@ -500,8 +503,8 @@ if (report.pdfAnnotations) {
       `highlightFollowed=${highlightFollowedPage} ` +
       `changed=${changedCount} noteEdited=${noteEdited} ` +
       `underlineDeleted=${underlineDeleted} highlightKept=${highlightKept} ` +
-      `strikeoutEdited=${strikeoutEdited} ` +
-      `savedMoved=${noteMoved}/${strikeoutMoved} ` +
+      `strikeoutEdited=${strikeoutEdited} inkEdited=${inkEdited} ` +
+      `savedMoved=${noteMoved}/${strikeoutMoved}/${inkMoved} ` +
       `savedResized=${highlightResized} ` +
       `survived=${annotationsSurvived}`,
   );
@@ -510,6 +513,7 @@ if (report.pdfAnnotations) {
     !annotationsSurvived ||
     !markupSaved ||
     !strikeoutCommentSaved ||
+    !inkSaved ||
     !noteDraftMoved ||
     !strikeoutDraftMoved ||
     !squigglyDraftResized ||
@@ -519,7 +523,9 @@ if (report.pdfAnnotations) {
     !strikeoutEdited ||
     !noteMoved ||
     !strikeoutMoved ||
-    !highlightResized
+    !highlightResized ||
+    !inkEdited ||
+    !inkMoved
   ) {
     process.exitCode = 1;
     console.error('pdf annotation check failed');
