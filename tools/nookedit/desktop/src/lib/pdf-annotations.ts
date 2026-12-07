@@ -118,6 +118,17 @@ const SUBTYPE_TO_KIND: Record<string, AnnotationKind> = {
   FreeText: 'text',
 };
 
+/**
+ * True when the viewer paints this annotation subtype in its own overlay.
+ *
+ * The page canvas must skip these appearances, or a saved text box would draw
+ * its text twice: once from the PDF appearance stream and once from the
+ * overlay. Widgets and other subtypes still render on the canvas.
+ */
+export function isOverlaySubtype(subtype: string | undefined): boolean {
+  return !!subtype && SUBTYPE_TO_KIND[subtype] !== undefined;
+}
+
 type AnnotationData = {
   id?: string;
   subtype?: string;

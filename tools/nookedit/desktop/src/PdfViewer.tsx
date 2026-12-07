@@ -54,6 +54,7 @@ import {
   createTextDraft,
   INK_COLOR,
   inkToViewportPoints,
+  isOverlaySubtype,
   MARKUP_COLORS,
   quadToSvgPoints,
   quadToViewportLine,
@@ -530,23 +531,62 @@ export function PdfViewer({
     canvas.style.width = `${viewport.width}px`;
     canvas.style.height = `${viewport.height}px`;
 
-    try {
-      task = active.page.render({
-        canvas,
-        viewport,
-        transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
-      });
-    } catch (cause) {
-      if (!cancelled) onError(describeError(cause));
-      return;
-    }
-
-    task.promise.catch((cause: unknown) => {
+    void (async () => {
+      // The canvas paints unsupported annotations and form widgets. Supported
+      // annotations are painted by our overlay, so skip their appearances here
+      // or saved text boxes would show their text twice.
+      const overlayIds = new Set<string>();
+      try {
+        const pageAnnotations = await active.page.getAnnotations();
+        for (const annotation of pageAnnotations) {
+          if (annotation.id && isOverlaySubtype(annotation.subtype)) {
+            overlayIds.add(annotation.id);
+          }
+        }
+      } catch {
+        // Keep rendering the page even if its annotation list cannot be read.
+      }
       if (cancelled) return;
-      const name = (cause as { name?: string } | null)?.name;
-      if (name === 'RenderingCancelledException') return;
-      onError(describeError(cause));
-    });
+
+      let skipDepth = 0;
+      try {
+        task = active.page.render({
+          canvas,
+          viewport,
+          transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
+          annotationMode: pdfjs.AnnotationMode.ENABLE,
+          operationsFilter:
+            overlayIds.size === 0
+              ? undefined
+              : (index, operatorList) => {
+                  const op = operatorList.fnArray[index];
+                  if (op === pdfjs.OPS.beginAnnotation) {
+                    if (overlayIds.has(operatorList.argsArray[index][0])) {
+                      skipDepth += 1;
+                      return false;
+                    }
+                  } else if (
+                    op === pdfjs.OPS.endAnnotation &&
+                    skipDepth > 0
+                  ) {
+                    skipDepth -= 1;
+                    return false;
+                  }
+                  return skipDepth === 0;
+                },
+        });
+      } catch (cause) {
+        if (!cancelled) onError(describeError(cause));
+        return;
+      }
+
+      task.promise.catch((cause: unknown) => {
+        if (cancelled) return;
+        const name = (cause as { name?: string } | null)?.name;
+        if (name === 'RenderingCancelledException') return;
+        onError(describeError(cause));
+      });
+    })();
 
     return () => {
       cancelled = true;

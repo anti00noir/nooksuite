@@ -216,7 +216,9 @@ than another branch in the viewer.
   comment at a PDF-space point, Highlight, Underline, Strikeout, and Squiggly
   tools turn a drag into a `QuadPoints` quad, the Draw tool records freehand
   strokes as `InkList` paths, and the Text box tool creates a `FreeText` rect
-  whose text is typed in the panel and drawn as an HTML box.
+  whose text is typed in the panel and drawn as an HTML box. The page canvas
+  skips appearance streams for the annotation kinds the overlay owns while
+  still painting form widgets, so saved text boxes are not painted twice.
   Drafts are keyed by page-plan entry, so they follow their page through
   reordering and duplication. Saved note text and annotation comments can be
   edited, any saved annotation deleted, drafts or saved annotations dragged to
