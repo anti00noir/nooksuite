@@ -64,7 +64,10 @@ fallback used by NookBin.
      box whose text is typed in the panel, saved note text and annotation
      comments can be edited, annotations can be dragged to move them, text
      markup and text boxes can be resized from their corner handles, and saved
-     annotations can be deleted. Save rewrites the PDF; Export writes the edited
+     annotations can be deleted. The Edit text panel changes an existing line
+     in place: click the line, type the replacement, and the save covers the old
+     text and redraws the new line at the same position and size. There is no
+     reflow. Save rewrites the PDF; Export writes the edited
      copy without changing the library. **Split** creates new library documents
      from the current pages, either one per page or one range, and leaves the
      original untouched.
@@ -83,10 +86,10 @@ fallback used by NookBin.
    - Other formats show metadata and an export button.
 5. **Export** — save a copy anywhere. Text and Markdown export the current
    editor contents with the same encoding and line endings as the document,
-   even before saving; PDFs export pending page, form, and annotation edits;
-   transformed images export the rotated or flipped result; untouched images,
-   office documents, and unknown formats copy their bytes. `Ctrl+Shift+S`
-   exports a copy from any document.
+   even before saving; PDFs export pending page, form, annotation, and text
+   edits; transformed images export the rotated or flipped result; untouched
+   images, office documents, and unknown formats copy their bytes.
+   `Ctrl+Shift+S` exports a copy from any document.
 6. **Reopen** — the app opens the saved library on launch and shows what is on
    disk, including documents added by another NookSuite tool.
 
@@ -116,16 +119,20 @@ Saving uses pdf.js rather than pdf-lib: an unchanged page plan writes an
 incremental update, while a page edit rebuilds the page tree with
 `extractPages()`, which preserves acroforms and outlines. Pending form values
 are baked first, and pdf-lib restores field parent links, bakes extra page
-rotations, and writes pending notes, text markup, ink, and text boxes
-afterwards. XFA forms and signature fields are not supported yet. Saved note
-text and annotation comments can be edited and any saved annotation deleted
-before saving; annotations can be dragged to move, text markup and text boxes
-can be resized from their corners, but note geometry cannot be resized and
+rotations, and writes pending notes, text markup, ink, text boxes, and text
+edits afterwards. XFA forms and signature fields are not supported yet. Saved
+note text and annotation comments can be edited and any saved annotation
+deleted before saving; annotations can be dragged to move, text markup and text
+boxes can be resized from their corners, but note geometry cannot be resized and
 annotations cannot be rotated. Text boxes are drawn with Helvetica at a fixed
 12 pt size, so characters outside its WinAnsi set appear as `?` in the page
 appearance while the stored comment keeps them. Replies are not created.
-Duplicated pages show their widgets and saved annotations on the first copy
-only.
+Line text edits cover the original line with its sampled background, draw the
+replacement at the same baseline with Helvetica, and keep a hidden Stamp marker
+so reopening the PDF shows one editable line. Longer replacements shrink to the
+line width down to 4 pt; rotated, mirrored, and vertical text stays read-only,
+and there is no paragraph reflow. Duplicated pages show their widgets and saved
+annotations on the first copy only.
 
 ## Design
 
@@ -216,6 +223,9 @@ The script also sets `NOOKEDIT_HEADLESS_LIBRARY_ROOT` and
   saved text box, moves the first three, resizes the highlight and text box, and
   deletes one saved underline in a rebuilt document to confirm the changes
   survive,
+- edits an existing PDF text line, reloads the saved PDF to confirm the marker,
+  redraw, and hidden original, edits that line again, and moves its page to
+  confirm the text edit follows,
 - splits the PDF fixture into a single page and a two-page part, imports one part
   through the raw-bytes command, merges both parts, and counts the pages,
 - renders generated DOCX, ODT, and XLSX fixtures and checks the text, lists,
@@ -269,11 +279,15 @@ npm run spike:headless -- --debug          # force the debug build
   `src/HtmlPreview.tsx` and `src/lib/html.ts` — the sandboxed HTML preview and
   its CSP injection; `src/CsvTable.tsx` and `src/lib/csv.ts` — the read-only
   CSV/TSV table and its delimiter-aware parser.
-- `src/PdfViewer.tsx` — pdf.js canvas viewer, thumbnail page editor, and form
-  state; `src/PdfFormPanel.tsx` — page-grouped form controls;
+- `src/PdfViewer.tsx` — pdf.js canvas viewer, thumbnail page editor, form
+  state, annotations, and in-place text editing; `src/PdfFormPanel.tsx` —
+  page-grouped form controls; `src/PdfAnnotationPanel.tsx` — annotation list and
+  tools; `src/PdfTextPanel.tsx` — selected-line text editor;
   `src/PdfSplitDialog.tsx` — split mode and range picker;
   `src/PdfMergeDialog.tsx` — library PDF picker and ordering;
   `src/lib/pdf-pages.ts` — page-plan reducer and the pdf.js save/extract path;
+  `src/lib/pdf-text.ts` — text-line grouping, marker parsing, fit, and color
+  sampling;
   `src/lib/pdf-compose.ts` — merge/split byte builders (pdf-lib loaded on
   demand); `src/lib/pdf-forms.ts` — field discovery and value diffing;
   `src/ImagePreview.tsx` and `src/lib/image.ts` — image preview, rotate/flip,

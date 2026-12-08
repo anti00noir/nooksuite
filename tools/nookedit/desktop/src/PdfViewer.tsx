@@ -22,6 +22,7 @@ import type {
 import { PdfAnnotationPanel } from './PdfAnnotationPanel';
 import { PdfFormPanel } from './PdfFormPanel';
 import { PdfSplitDialog } from './PdfSplitDialog';
+import { PdfTextPanel } from './PdfTextPanel';
 import {
   Button,
   IconButton,
@@ -38,6 +39,7 @@ import {
   RevertIcon,
   SinglePageIcon,
   SplitIcon,
+  TextEditIcon,
   UndoIcon,
   ZoomInIcon,
   ZoomOutIcon,
@@ -92,6 +94,15 @@ import {
   type PageEntry,
   type SavedAnnotationChange,
 } from './lib/pdf-pages';
+import {
+  fitTextSize,
+  measureTextWidth,
+  readPageText,
+  sampleTextColors,
+  textLineGeometry,
+  type PdfTextEdit,
+  type PdfTextLine,
+} from './lib/pdf-text';
 
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 4;
@@ -197,6 +208,12 @@ export function PdfViewer({
   const [tool, setTool] = useState<AnnotationTool>('select');
   const [showAnnotations, setShowAnnotations] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [showText, setShowText] = useState(false);
+  const [textLines, setTextLines] = useState<PdfTextLine[]>([]);
+  const [textEntryKey, setTextEntryKey] = useState<string | null>(null);
+  const [textEdits, setTextEdits] = useState<PdfTextEdit[]>([]);
+  const [selectedTextKey, setSelectedTextKey] = useState<string | null>(null);
+  const [textDraft, setTextDraft] = useState('');
   const [splitOpen, setSplitOpen] = useState(false);
   const [splitBusy, setSplitBusy] = useState(false);
 
@@ -205,6 +222,7 @@ export function PdfViewer({
   const savingRef = useRef(false);
   const taskRef = useRef<PDFDocumentLoadingTask | null>(null);
   const annotationCounter = useRef(0);
+  const textEditCounter = useRef(0);
 
   const plan = planState.plan;
   const planDirty = !isIdentityPlan(plan, sourcePageCount);
@@ -240,7 +258,8 @@ export function PdfViewer({
     return changes;
   }, [annotations, removedSaved, savedEdits, savedMoves, savedGeometry]);
   const annotationDirty = drafts.length > 0 || savedChanges.length > 0;
-  const dirty = planDirty || formDirty || annotationDirty;
+  const textDirty = textEdits.length > 0;
+  const dirty = planDirty || formDirty || annotationDirty || textDirty;
   const pageCount = plan.length;
   const entry = plan[pageNumber - 1];
 
@@ -340,6 +359,63 @@ export function PdfViewer({
     [displayAnnotations, pageNumber],
   );
 
+  function editForTextLine(line: PdfTextLine): PdfTextEdit | undefined {
+    if (!entry) return undefined;
+    return textEdits.find(
+      (edit) =>
+        edit.entryKey === entry.key &&
+        (edit.lineKey === line.key ||
+          (line.editId !== undefined && edit.id === line.editId)),
+    );
+  }
+
+  const currentTextLines = useMemo(() => {
+    if (!entry || textEntryKey !== entry.key) return [];
+
+    const edits = textEdits.filter((edit) => edit.entryKey === entry.key);
+    const hidden = new Set<string>();
+    for (const line of textLines) {
+      if (line.editId && edits.some((edit) => edit.id === line.editId)) {
+        hidden.add(line.key);
+      }
+      if (edits.some((edit) => edit.lineKey === line.key)) hidden.add(line.key);
+    }
+
+    const lines = textLines.filter((line) => !hidden.has(line.key));
+    for (const edit of edits) {
+      lines.push({
+        key: edit.lineKey,
+        text: edit.text,
+        // Widen the overlay to the redrawn text so the preview and next edit
+        // cover everything the save will draw.
+        rect: [
+          edit.rect[0],
+          edit.rect[1],
+          Math.max(edit.rect[2], measureTextWidth(edit.text, edit.size)),
+          edit.rect[3],
+        ],
+        baseline: edit.baseline,
+        size: edit.size,
+        width: edit.width,
+        color: edit.color,
+        background: edit.background,
+        editId: edit.id,
+        before: edit.before,
+      });
+    }
+
+    return lines;
+  }, [entry, textEntryKey, textLines, textEdits]);
+
+  const selectedTextLine = useMemo(
+    () =>
+      currentTextLines.find((line) => line.key === selectedTextKey) ?? null,
+    [currentTextLines, selectedTextKey],
+  );
+  const selectedTextEdit = selectedTextLine
+    ? editForTextLine(selectedTextLine)
+    : undefined;
+
   useEffect(() => {
     onDirtyChange(dirty);
   }, [dirty, onDirtyChange]);
@@ -370,6 +446,12 @@ export function PdfViewer({
     setRemovedSaved([]);
     setTool('select');
     setSelectedId(null);
+    setShowText(false);
+    setTextLines([]);
+    setTextEntryKey(null);
+    setTextEdits([]);
+    setSelectedTextKey(null);
+    setTextDraft('');
 
     void (async () => {
       const buffer = await api.readDocumentBytes(root, record.id);
@@ -470,6 +552,40 @@ export function PdfViewer({
       cancelled = true;
     };
   }, [pdf, entry?.source, entry?.rotation, onError]);
+
+  useEffect(() => {
+    if (!showText || !active || !entry) {
+      setTextLines([]);
+      setTextEntryKey(null);
+      setSelectedTextKey(null);
+      setTextDraft('');
+      return;
+    }
+
+    let cancelled = false;
+    const entryKey = entry.key;
+    setTextLines([]);
+    setTextEntryKey(null);
+    setSelectedTextKey(null);
+    setTextDraft('');
+
+    void readPageText(active.page)
+      .then((lines) => {
+        if (cancelled) return;
+        setTextLines(lines);
+        setTextEntryKey(entryKey);
+      })
+      .catch((cause) => {
+        if (cancelled) return;
+        // Text editing is optional; the page still renders without it.
+        console.warn('Could not read PDF text', cause);
+        setTextEntryKey(entryKey);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [showText, active, entry?.key]);
 
   useEffect(() => {
     const element = containerRef.current;
@@ -607,6 +723,7 @@ export function PdfViewer({
       fields.length > 0,
       drafts,
       savedChanges,
+      textEdits,
     );
   }, [
     pdf,
@@ -617,10 +734,14 @@ export function PdfViewer({
     sourcePageCount,
     drafts,
     savedChanges,
+    textEdits,
   ]);
 
   const save = useCallback(async () => {
-    if (savingRef.current || (!planDirty && !formDirty && !annotationDirty)) {
+    if (
+      savingRef.current ||
+      (!planDirty && !formDirty && !annotationDirty && !textDirty)
+    ) {
       return false;
     }
     if (!pdf) return false;
@@ -641,6 +762,9 @@ export function PdfViewer({
       setRemovedSaved([]);
       setSelectedId(null);
       setTool('select');
+      setTextEdits([]);
+      setSelectedTextKey(null);
+      setTextDraft('');
       dispatch({ type: 'reset', pageCount: plan.length });
       setVersion((value) => value + 1);
       return true;
@@ -656,6 +780,7 @@ export function PdfViewer({
     planDirty,
     formDirty,
     annotationDirty,
+    textDirty,
     buildBytes,
     formValues,
     plan.length,
@@ -709,7 +834,8 @@ export function PdfViewer({
         !isIdentityPlan(plan, sourcePageCount) ||
         !formValuesEqual(formValues, savedFormValues) ||
         drafts.length > 0 ||
-        savedChanges.length > 0,
+        savedChanges.length > 0 ||
+        textEdits.length > 0,
       save,
       buildBytes,
     }),
@@ -720,6 +846,7 @@ export function PdfViewer({
       savedFormValues,
       drafts,
       savedChanges,
+      textEdits,
       save,
       buildBytes,
     ],
@@ -862,6 +989,79 @@ export function PdfViewer({
     setSelectedId((current) => (current === id ? null : current));
   }
 
+  function nextTextEditId(): string {
+    textEditCounter.current += 1;
+    return `nookedit-text-${Date.now().toString(36)}-${textEditCounter.current}`;
+  }
+
+  function selectTextLine(line: PdfTextLine) {
+    const existing = editForTextLine(line);
+    setSelectedTextKey(line.key);
+    setTextDraft(existing?.text ?? line.text);
+  }
+
+  function applyTextEdit() {
+    if (!entry || !selectedTextLine) return;
+
+    const existing = editForTextLine(selectedTextLine);
+    const text = textDraft;
+
+    // A line that was opened but never changed needs no cover or redraw.
+    if (!existing && text === selectedTextLine.text) {
+      setSelectedTextKey(null);
+      setTextDraft('');
+      return;
+    }
+
+    let color = existing?.color ?? selectedTextLine.color;
+    let background = existing?.background ?? selectedTextLine.background;
+    if (!existing) {
+      const canvas = canvasRef.current;
+      if (canvas && viewport) {
+        const sampled = sampleTextColors(canvas, viewport, selectedTextLine.rect);
+        color = sampled.color;
+        background = sampled.background;
+      }
+    }
+
+    const next: PdfTextEdit = {
+      id: existing?.id ?? selectedTextLine.editId ?? nextTextEditId(),
+      lineKey: selectedTextLine.key,
+      entryKey: entry.key,
+      page: entry.source,
+      rect: selectedTextLine.rect,
+      baseline: selectedTextLine.baseline,
+      size: fitTextSize(text, selectedTextLine.size, selectedTextLine.width),
+      width: selectedTextLine.width,
+      before:
+        existing?.before ?? selectedTextLine.before ?? selectedTextLine.text,
+      text,
+      color,
+      background,
+    };
+
+    setTextEdits((current) => {
+      const index = current.findIndex(
+        (edit) =>
+          edit.entryKey === entry.key &&
+          (edit.id === next.id || edit.lineKey === next.lineKey),
+      );
+      if (index === -1) return [...current, next];
+      const copy = [...current];
+      copy[index] = next;
+      return copy;
+    });
+    setSelectedTextKey(next.lineKey);
+  }
+
+  function revertTextEdit(edit: PdfTextEdit) {
+    setTextEdits((current) => current.filter((item) => item.id !== edit.id));
+    if (selectedTextEdit?.id === edit.id) {
+      setSelectedTextKey(null);
+      setTextDraft('');
+    }
+  }
+
   function changeDraft(id: string, contents: string) {
     setDrafts((current) =>
       current.map((draft) =>
@@ -968,6 +1168,9 @@ export function PdfViewer({
     setRemovedSaved([]);
     setSelectedId(null);
     setTool('select');
+    setTextEdits([]);
+    setSelectedTextKey(null);
+    setTextDraft('');
   };
 
   return (
@@ -1040,7 +1243,14 @@ export function PdfViewer({
               { value: 'single', label: 'Single', icon: <SinglePageIcon /> },
               { value: 'grid', label: 'Pages', icon: <GridIcon /> },
             ]}
-            onChange={setMode}
+            onChange={(next) => {
+              setMode(next);
+              if (next === 'grid') {
+                setShowText(false);
+                setSelectedTextKey(null);
+                setTextDraft('');
+              }
+            }}
           />
 
           <Button
@@ -1069,8 +1279,11 @@ export function PdfViewer({
             variant="ghost"
             icon={<AnnotateIcon />}
             onClick={() => {
-              setShowAnnotations((value) => !value);
+              setShowText(false);
+              setSelectedTextKey(null);
+              setTextDraft('');
               setTool('select');
+              setShowAnnotations((value) => !value);
             }}
             aria-pressed={showAnnotations}
             title="Show notes and highlights"
@@ -1081,6 +1294,28 @@ export function PdfViewer({
               : displayAnnotations.length > 0
                 ? `Annotate (${displayAnnotations.length})`
                 : 'Annotate'}
+          </Button>
+
+          <Button
+            variant="ghost"
+            icon={<TextEditIcon />}
+            onClick={() => {
+              setShowAnnotations(false);
+              setTool('select');
+              setSelectedTextKey(null);
+              setTextDraft('');
+              if (!showText) setMode('single');
+              setShowText((value) => !value);
+            }}
+            aria-pressed={showText}
+            title="Edit the document's text in place"
+            disabled={!pdf}
+          >
+            {showText
+              ? 'Hide text editing'
+              : textEdits.length > 0
+                ? `Edit text (${textEdits.length})`
+                : 'Edit text'}
           </Button>
 
           {mode === 'single' && (
@@ -1226,6 +1461,14 @@ export function PdfViewer({
                     onResizeAnnotation={resizeAnnotation}
                   />
                 )}
+                {viewport && showText && (
+                  <TextEditLayer
+                    viewport={viewport}
+                    lines={currentTextLines}
+                    selectedKey={selectedTextKey}
+                    onSelect={selectTextLine}
+                  />
+                )}
               </div>
               {loading && <p className="pdf-loading">Loading PDF…</p>}
             </>
@@ -1260,6 +1503,28 @@ export function PdfViewer({
             }}
           />
         )}
+
+        {showText && (
+          <PdfTextPanel
+            selected={selectedTextLine}
+            edit={selectedTextEdit}
+            value={textDraft}
+            edits={textEdits}
+            busy={busy}
+            onChange={setTextDraft}
+            onApply={applyTextEdit}
+            onCancel={() => {
+              setSelectedTextKey(null);
+              setTextDraft('');
+            }}
+            onRevert={revertTextEdit}
+            onClose={() => {
+              setShowText(false);
+              setSelectedTextKey(null);
+              setTextDraft('');
+            }}
+          />
+        )}
       </div>
 
       {splitOpen && (
@@ -1271,6 +1536,71 @@ export function PdfViewer({
           onConfirm={(ranges) => void splitPdf(ranges)}
         />
       )}
+    </div>
+  );
+}
+
+type TextEditLayerProps = {
+  viewport: PageViewport;
+  lines: PdfTextLine[];
+  selectedKey: string | null;
+  onSelect: (line: PdfTextLine) => void;
+};
+
+function TextEditLayer({
+  viewport,
+  lines,
+  selectedKey,
+  onSelect,
+}: TextEditLayerProps) {
+  return (
+    <div className="pdf-text-layer" aria-label="Editable text lines">
+      {lines.map((line) => {
+        const box = rectToViewport(viewport, line.rect);
+        const geometry = textLineGeometry(viewport, line);
+        const edited = line.editId !== undefined;
+        const textWidth =
+          measureTextWidth(line.text, line.size) * viewport.scale;
+
+        return (
+          <button
+            key={line.key}
+            type="button"
+            className={[
+              'pdf-text-line',
+              edited ? 'is-edited' : '',
+              selectedKey === line.key ? 'is-selected' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            style={{
+              left: box.left,
+              top: box.top,
+              width: Math.max(4, box.width, edited ? textWidth : 0),
+              height: Math.max(4, box.height),
+              backgroundColor: edited ? line.background : undefined,
+            }}
+            onClick={() => onSelect(line)}
+            title={`Edit line: ${line.text || '(empty)'}`}
+            aria-label={`Edit line: ${line.text || '(empty)'}`}
+          >
+            {edited && (
+              <span
+                className="pdf-text-line-copy"
+                style={{
+                  left: geometry.left - box.left,
+                  top: geometry.top - box.top,
+                  fontSize: Math.max(1, geometry.fontSize),
+                  color: line.color,
+                  transform: `rotate(${geometry.angle}rad) translateY(-0.8em)`,
+                }}
+              >
+                {line.text || ' '}
+              </span>
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }

@@ -245,6 +245,14 @@ export function AnnotateIcon(props: IconProps) {
   );
 }
 
+export function TextEditIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M4 5h16M12 5v14M8 19h8" />
+    </Icon>
+  );
+}
+
 export function CloseIcon(props: IconProps) {
   return (
     <Icon {...props}>

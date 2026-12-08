@@ -982,7 +982,8 @@ function addTextEdits(
     }
 
     const page = document.getPage(pageIndex);
-    const text = encodableText(font, edit.text);
+    // Line edits are single-line; fold pasted line breaks into spaces.
+    const text = encodableText(font, edit.text.replace(/\r\n|\r|\n/g, ' '));
     const size = Math.max(1, edit.size);
     let textWidth = 0;
     if (text) {
@@ -1026,7 +1027,8 @@ function addTextEdits(
       size,
       width: edit.width,
       before: edit.before,
-      text: edit.text,
+      // Keep the text as drawn, so reopening shows what the page contains.
+      text,
       color: edit.color,
       background: edit.background,
     };

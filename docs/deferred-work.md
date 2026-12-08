@@ -18,8 +18,12 @@ intentionally deferred or remains a known limitation.
 
 ### PDF
 
-- **No text editing or reflow.** The PDF scope is viewing, page operations,
-  forms, and annotations.
+- **Text editing is line-level.** Existing horizontal text lines can be changed
+  in place without reflow: the old line is covered and the replacement is drawn
+  at the same baseline. Rotated, mirrored, and vertical text stays read-only,
+  replacements use Helvetica and shrink to the original width down to 4 pt, and
+  re-saving an edited line adds another cover/redraw layer. Paragraph and page
+  reflow are not offered.
 - **Forms.** XFA forms and signature fields are not supported.
 - **New annotations.** Sticky notes, text markup (highlight, underline,
   strikeout, and squiggly), ink, and free-text boxes are created, and all can

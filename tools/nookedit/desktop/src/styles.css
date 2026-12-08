@@ -1909,6 +1909,161 @@ button.back {
   border-color: var(--accent);
 }
 
+.pdf-text-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pdf-text-line {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: text;
+  pointer-events: auto;
+  overflow: visible;
+}
+
+.pdf-text-line:hover {
+  border-color: var(--accent);
+  background: rgba(124, 196, 255, 0.12);
+}
+
+.pdf-text-line.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.pdf-text-line.is-edited {
+  border-color: transparent;
+}
+
+.pdf-text-line.is-edited.is-selected {
+  border-color: var(--accent);
+}
+
+.pdf-text-line-copy {
+  position: absolute;
+  display: block;
+  transform-origin: 0 0;
+  white-space: pre;
+  line-height: 1;
+  pointer-events: none;
+  font-family: Helvetica, Arial, sans-serif;
+}
+
+.pdf-text-panel-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 2px 16px 16px;
+  overflow: auto;
+}
+
+.pdf-text-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+}
+
+.pdf-text-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pdf-text-original {
+  max-height: 96px;
+  margin: 0;
+  padding: 6px 7px;
+  overflow: auto;
+  border-radius: 5px;
+  background: var(--surface-deep);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.pdf-text-label {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.pdf-text-input {
+  width: 100%;
+  padding: 6px 7px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  outline: none;
+  background: #0a0b0c;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.pdf-text-input:focus {
+  border-color: var(--accent);
+}
+
+.pdf-text-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.pdf-text-changes {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.pdf-text-changes h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pdf-text-change {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.pdf-text-change-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pdf-text-change-before {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  text-decoration: line-through;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdf-text-change-after {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .pdf-loading {
   position: absolute;
   inset: 0;

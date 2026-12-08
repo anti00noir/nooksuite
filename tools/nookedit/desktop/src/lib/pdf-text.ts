@@ -76,7 +76,7 @@ export const TEXT_EDIT_MARKER_TITLE = 'NookEdit';
 
 const DEFAULT_TEXT_COLOR = '#111111';
 const DEFAULT_BACKGROUND = '#ffffff';
-const MIN_FONT_SIZE = 5;
+const MIN_FONT_SIZE = 4;
 const LINE_HEIGHT_FACTOR = 1.2;
 const DESCENT_FACTOR = 0.25;
 
@@ -398,10 +398,20 @@ function distanceFrom(
   background: [number, number, number],
 ): number {
   return (
-    Math.abs(data[index] - background[0]) +
-    Math.abs(data[index + 1] - background[1]) +
-    Math.abs(data[index + 2] - background[2])
+    Math.abs(channelOnWhite(data, index, 0) - background[0]) +
+    Math.abs(channelOnWhite(data, index, 1) - background[1]) +
+    Math.abs(channelOnWhite(data, index, 2) - background[2])
   );
+}
+
+/** Composite one canvas channel over white, so transparency reads as paper. */
+function channelOnWhite(
+  data: Uint8ClampedArray,
+  index: number,
+  offset: number,
+): number {
+  const alpha = data[index + 3] / 255;
+  return data[index + offset] * alpha + 255 * (1 - alpha);
 }
 
 /**
@@ -444,17 +454,17 @@ export function sampleTextColors(
     for (let x = 0; x < width; x += 1) {
       for (const y of [0, height - 1]) {
         const index = (y * width + x) * 4;
-        reds.push(data[index]);
-        greens.push(data[index + 1]);
-        blues.push(data[index + 2]);
+        reds.push(channelOnWhite(data, index, 0));
+        greens.push(channelOnWhite(data, index, 1));
+        blues.push(channelOnWhite(data, index, 2));
       }
     }
     for (let y = 1; y < height - 1; y += 1) {
       for (const x of [0, width - 1]) {
         const index = (y * width + x) * 4;
-        reds.push(data[index]);
-        greens.push(data[index + 1]);
-        blues.push(data[index + 2]);
+        reds.push(channelOnWhite(data, index, 0));
+        greens.push(channelOnWhite(data, index, 1));
+        blues.push(channelOnWhite(data, index, 2));
       }
     }
 
@@ -475,9 +485,9 @@ export function sampleTextColors(
       for (let x = innerLeft; x < width - innerLeft; x += 2) {
         const index = (y * width + x) * 4;
         if (distanceFrom(data, index, background) < 90) continue;
-        inkReds.push(data[index]);
-        inkGreens.push(data[index + 1]);
-        inkBlues.push(data[index + 2]);
+        inkReds.push(channelOnWhite(data, index, 0));
+        inkGreens.push(channelOnWhite(data, index, 1));
+        inkBlues.push(channelOnWhite(data, index, 2));
       }
     }
 

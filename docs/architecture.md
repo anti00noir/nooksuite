@@ -227,12 +227,22 @@ than another branch in the viewer.
   matching PDF dictionary by subtype and geometry, using the original contents
   and title first and geometry alone as a fallback, then rewrites `Rect`,
   `QuadPoints`, `InkList`, and the `FreeText` appearance for moves and resizes.
+  Text editing works one line at a time: pdf.js `getTextContent()` supplies each
+  line's baseline and size, and the viewer groups nearby horizontal runs into a
+  line. Saving draws a rectangle filled with the line's background over the
+  original text, draws the replacement at the same baseline with Helvetica
+  (shrinking it to the original width when needed), and appends a hidden Stamp
+  annotation whose `/Contents` JSON records the geometry and original text. On
+  reopen, that marker hides the covered source line and rebuilds one editable
+  replacement, so re-editing does not stack a visible copy. There is no
+  paragraph or page reflow.
   Saving uses pdf.js: an unchanged
   page plan goes through `saveDocument()`, which writes an incremental update
   and keeps every catalog entry intact. A changed plan first bakes pending form
   values, rebuilds the page tree with `extractPages()`, then uses pdf-lib to
   restore the `Parent` links between fields and widgets, bake extra rotations,
-  and write pending notes, text markup, ink, and text boxes. `extractPages()`
+  and write pending notes, text markup, ink, text boxes, and text edits.
+  `extractPages()`
   keeps acroforms and outlines that `copyPages` dropped, but it drops field
   parents and cannot rotate. Export writes the same bytes to the chosen
   destination without changing the library.
@@ -264,9 +274,9 @@ than another branch in the viewer.
 
 Export writes the current editor contents for text and Markdown (so unsaved
 edits are included) with the document's encoding and line endings, the edited
-PDF when page, form, or annotation changes are pending, a transformed image as a
-new file, and copies bytes for untouched images, office documents, and unknown
-formats. Leaving the editor with unsaved changes asks first.
+PDF when page, form, annotation, or text edits are pending, a transformed image
+as a new file, and copies bytes for untouched images, office documents, and
+unknown formats. Leaving the editor with unsaved changes asks first.
 
 While a text document is dirty, the editor autosaves a recovery draft (debounced)
 to `<app config>/drafts/<libraryId>/<documentId>.json`, outside the library.
@@ -284,7 +294,15 @@ existing annotations are read back and shown, saved note text and annotation
 comments can be edited, any saved annotation deleted, annotations dragged to
 move, and text markup or text boxes resized from their corners. Note geometry
 cannot be resized, ink is move-only, and annotations cannot be rotated.
-Free-text appearances use Helvetica at a fixed 12 pt size, so characters outside
+Text editing changes one existing horizontal line at a time, preserving its
+position and size; there is no paragraph or page reflow. It handles left-to-right
+lines only, leaves rotated, mirrored, and vertical text read-only, and draws
+replacements with Helvetica, so characters outside its WinAnsi set become `?`.
+A longer replacement shrinks toward the original line width, down to a 4 pt
+floor, and an empty replacement leaves a blank cover. Because the save covers
+the old text and appends a redraw plus a hidden marker, re-saving an edited line
+adds another layer and grows the file. Free-text appearances use Helvetica at a
+fixed 12 pt size, so characters outside
 its WinAnsi set are drawn as `?` while the stored comment keeps them. Replies
 and other annotation types are not created. XFA forms and signature fields are
 not supported. When a page is duplicated, its widgets and its already-saved annotations are presented
