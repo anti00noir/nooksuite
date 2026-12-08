@@ -26,6 +26,13 @@ import {
   translateQuads,
   translateRects,
 } from './pdf-annotations';
+import {
+  encodeTextEditMarker,
+  parseTextEditMarker,
+  TEXT_EDIT_MARKER_TITLE,
+  type PdfTextEdit,
+  type TextEditMarker,
+} from './pdf-text';
 import { pdfjs } from './pdf';
 
 /**
@@ -211,6 +218,7 @@ export async function buildEditedPdfBytes(
   hasFormFields = false,
   annotations: AnnotationDraft[] = [],
   savedChanges: SavedAnnotationChange[] = [],
+  textEdits: PdfTextEdit[] = [],
 ): Promise<Uint8Array> {
   if (plan.length === 0) {
     throw new Error('A PDF must keep at least one page.');
@@ -218,13 +226,20 @@ export async function buildEditedPdfBytes(
 
   if (isIdentityPlan(plan, sourcePageCount)) {
     const bytes = await pdf.saveDocument();
-    if (annotations.length === 0 && savedChanges.length === 0) return bytes;
+    if (
+      annotations.length === 0 &&
+      savedChanges.length === 0 &&
+      textEdits.length === 0
+    ) {
+      return bytes;
+    }
     return finalizeExtractedBytes(
       bytes,
       plan,
       false,
       annotations,
       savedChanges,
+      textEdits,
     );
   }
 
@@ -263,6 +278,7 @@ export async function buildEditedPdfBytes(
       hasFormFields,
       annotations,
       savedChanges,
+      textEdits,
     );
   } finally {
     await baked?.destroy();
@@ -275,15 +291,18 @@ async function finalizeExtractedBytes(
   hasFormFields: boolean,
   annotations: AnnotationDraft[],
   savedChanges: SavedAnnotationChange[],
+  textEdits: PdfTextEdit[],
 ): Promise<Uint8Array> {
   const needsRotation = plan.some((entry) => entry.rotation !== 0);
   const needsAnnotations = annotations.length > 0;
   const needsSavedChanges = savedChanges.length > 0;
+  const needsTextEdits = textEdits.length > 0;
   if (
     !needsRotation &&
     !hasFormFields &&
     !needsAnnotations &&
-    !needsSavedChanges
+    !needsSavedChanges &&
+    !needsTextEdits
   ) {
     return bytes;
   }
@@ -300,9 +319,10 @@ async function finalizeExtractedBytes(
     savedChanges.some(
       (change) => change.kind === 'text' && !change.deleted,
     );
-  const freeTextFont = needsFreeText
-    ? await document.embedFont(pdfLib.StandardFonts.Helvetica)
-    : null;
+  const freeTextFont =
+    needsFreeText || needsTextEdits
+      ? await document.embedFont(pdfLib.StandardFonts.Helvetica)
+      : null;
 
   if (hasFormFields) restoreFieldParents(document, pdfLib);
 
@@ -330,6 +350,10 @@ async function finalizeExtractedBytes(
 
   if (needsAnnotations) {
     addAnnotationDrafts(document, plan, annotations, pdfLib, freeTextFont);
+  }
+
+  if (needsTextEdits && freeTextFont) {
+    addTextEdits(document, plan, textEdits, pdfLib, freeTextFont);
   }
 
   return document.save();
@@ -879,6 +903,165 @@ function writeFreeTextAppearance(
       N: document.context.register(appearance),
     }),
   );
+}
+
+/**
+ * Find hidden Stamp annotations that record earlier text edits.
+ *
+ * The marker id lives in the JSON payload, not the annotation reference, so it
+ * still matches after extractPages() or a page rebuild.
+ */
+function findTextEditMarkers(
+  document: PDFDocument,
+  pageIndex: number,
+  pdfLib: typeof import('pdf-lib'),
+): Map<string, PDFDict> {
+  const { PDFArray, PDFDict, PDFHexString, PDFName, PDFRef, PDFString } =
+    pdfLib;
+  const markers = new Map<string, PDFDict>();
+  const annots = document
+    .getPage(pageIndex)
+    .node.lookupMaybe(PDFName.of('Annots'), PDFArray);
+  if (!annots) return markers;
+
+  for (let index = 0; index < annots.size(); index += 1) {
+    const entry = annots.get(index);
+    const dict =
+      entry instanceof PDFRef
+        ? document.context.lookupMaybe(entry, PDFDict)
+        : entry instanceof PDFDict
+          ? entry
+          : undefined;
+    if (!dict) continue;
+
+    const subtype = dict
+      .lookupMaybe(PDFName.of('Subtype'), PDFName)
+      ?.decodeText();
+    if (subtype !== 'Stamp') continue;
+
+    const contents = dict
+      .lookupMaybe(PDFName.of('Contents'), PDFString, PDFHexString)
+      ?.decodeText();
+    const marker = parseTextEditMarker(contents);
+    if (marker && !markers.has(marker.id)) {
+      markers.set(marker.id, dict);
+    }
+  }
+
+  return markers;
+}
+
+/**
+ * Cover the old line and draw the replacement as real page content.
+ *
+ * A hidden Stamp annotation carries the edit's geometry and text so reopening
+ * the PDF can hide the covered source line and offer the new line for editing
+ * again. The page content keeps the original line underneath the cover.
+ */
+function addTextEdits(
+  document: PDFDocument,
+  plan: PagePlan,
+  edits: PdfTextEdit[],
+  pdfLib: typeof import('pdf-lib'),
+  font: PDFFont,
+): void {
+  const { PDFHexString, PDFName, rgb } = pdfLib;
+  const pageIndexByKey = new Map(
+    plan.map((entry, index) => [entry.key, index]),
+  );
+  const markersByPage = new Map<number, Map<string, PDFDict>>();
+
+  for (const edit of edits) {
+    const pageIndex = pageIndexByKey.get(edit.entryKey);
+    if (pageIndex === undefined) continue;
+
+    let markers = markersByPage.get(pageIndex);
+    if (!markers) {
+      markers = findTextEditMarkers(document, pageIndex, pdfLib);
+      markersByPage.set(pageIndex, markers);
+    }
+
+    const page = document.getPage(pageIndex);
+    const text = encodableText(font, edit.text);
+    const size = Math.max(1, edit.size);
+    let textWidth = 0;
+    if (text) {
+      try {
+        textWidth = font.widthOfTextAtSize(text, size);
+      } catch {
+        textWidth = 0;
+      }
+    }
+
+    const [x, y, width, height] = edit.rect;
+    const coverX = x - 0.5;
+    const coverY = y - 0.5;
+    const coverWidth = Math.max(width, textWidth) + 1;
+    const coverHeight = height + 1;
+
+    page.drawRectangle({
+      x: coverX,
+      y: coverY,
+      width: coverWidth,
+      height: coverHeight,
+      color: rgb(...colorToRgb(edit.background)),
+    });
+
+    if (text) {
+      page.drawText(text, {
+        x,
+        y: edit.baseline,
+        size,
+        font,
+        color: rgb(...colorToRgb(edit.color)),
+      });
+    }
+
+    const marker: TextEditMarker = {
+      nookedit: 'text-edit',
+      id: edit.id,
+      // Keep the true text width so a later edit covers the earlier redraw.
+      rect: [x, y, Math.max(width, textWidth), height],
+      baseline: edit.baseline,
+      size,
+      width: edit.width,
+      before: edit.before,
+      text: edit.text,
+      color: edit.color,
+      background: edit.background,
+    };
+    const contents = PDFHexString.fromText(encodeTextEditMarker(marker));
+    const rect = [
+      coverX,
+      coverY,
+      coverX + coverWidth,
+      coverY + coverHeight,
+    ];
+    const existing = markers.get(edit.id);
+
+    if (existing) {
+      existing.set(PDFName.of('Rect'), document.context.obj(rect));
+      existing.set(PDFName.of('Contents'), contents);
+      existing.set(
+        PDFName.of('NM'),
+        PDFHexString.fromText(`nookedit-text-${edit.id}`),
+      );
+      continue;
+    }
+
+    const dict = document.context.obj({
+      Type: PDFName.of('Annot'),
+      Subtype: PDFName.of('Stamp'),
+      Rect: rect,
+      // Hidden: other viewers keep the metadata without showing a stamp.
+      F: 2,
+      NM: PDFHexString.fromText(`nookedit-text-${edit.id}`),
+      T: PDFHexString.fromText(TEXT_EDIT_MARKER_TITLE),
+      Contents: contents,
+    });
+    page.node.addAnnot(document.context.register(dict));
+    markers.set(edit.id, dict);
+  }
 }
 
 /**

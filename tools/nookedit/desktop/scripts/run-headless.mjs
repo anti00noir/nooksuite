@@ -544,6 +544,48 @@ if (report.pdfAnnotationsError) {
   console.error(`pdf annotations error: ${report.pdfAnnotationsError}`);
 }
 
+if (report.pdfTextEdits) {
+  const {
+    lineCount,
+    lineFound,
+    markerSaved,
+    replacementInPageText,
+    originalHidden,
+    noDuplicate,
+    reEdited,
+    markerUpdated,
+    followedPage,
+    survived,
+  } = report.pdfTextEdits;
+  console.log(
+    `pdf text edits: lines=${lineCount} found=${lineFound} marker=${markerSaved} ` +
+      `inText=${replacementInPageText} originalHidden=${originalHidden} ` +
+      `noDuplicate=${noDuplicate} reEdited=${reEdited} ` +
+      `markerUpdated=${markerUpdated} followed=${followedPage} ` +
+      `survived=${survived}`,
+  );
+
+  if (
+    !survived ||
+    !lineFound ||
+    !markerSaved ||
+    !replacementInPageText ||
+    !originalHidden ||
+    !noDuplicate ||
+    !reEdited ||
+    !markerUpdated ||
+    !followedPage
+  ) {
+    process.exitCode = 1;
+    console.error('pdf text edit check failed');
+  }
+}
+
+if (report.pdfTextEditsError) {
+  process.exitCode = 1;
+  console.error(`pdf text edits error: ${report.pdfTextEditsError}`);
+}
+
 if (report.pdfCompose) {
   const {
     splitParts,

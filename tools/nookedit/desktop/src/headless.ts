@@ -935,6 +935,195 @@ export async function runHeadless(config: HeadlessConfig) {
     }
   }
 
+  // Edit an existing PDF text line, reopen it, edit it again, then move the page
+  // to prove the cover, redraw, and marker follow the page.
+  if (config.pdfPath && config.libraryRoot) {
+    const root = config.libraryRoot;
+
+    try {
+      const outcome = await api.importDocuments(root, [config.pdfPath]);
+      const record = outcome.imported[0];
+      if (!record) {
+        throw new Error(outcome.errors[0] ?? 'The PDF fixture was not imported.');
+      }
+
+      const { buildEditedPdfBytes, identityPlan, planReducer } = await import(
+        './lib/pdf-pages'
+      );
+      const { parseTextEditMarker, readPageText } = await import(
+        './lib/pdf-text'
+      );
+      const { pdfjs } = await import('./lib/pdf');
+
+      const source = new Uint8Array(
+        await api.readDocumentBytes(root, record.id),
+      );
+      const openPdf = async (data: Uint8Array) => {
+        const task = pdfjs.getDocument({ data: data.slice() });
+        return { task, pdf: await task.promise };
+      };
+      const markersOnPage = async (
+        pdf: Awaited<ReturnType<typeof openPdf>>['pdf'],
+        pageIndex: number,
+      ) => {
+        const page = await pdf.getPage(pageIndex + 1);
+        const annotations = await page.getAnnotations();
+        return annotations.flatMap((annotation) => {
+          const marker = parseTextEditMarker(
+            annotation.contentsObj?.str,
+          );
+          return marker ? [marker] : [];
+        });
+      };
+
+      const first = await openPdf(source);
+      const firstPage = await first.pdf.getPage(1);
+      const firstLines = await readPageText(firstPage);
+      const sourceLine = firstLines.find((line) =>
+        line.text.includes('Line 1:'),
+      );
+      if (!sourceLine) {
+        throw new Error('The PDF fixture has no editable first text line.');
+      }
+
+      const plan = identityPlan(first.pdf.numPages);
+      const edit = {
+        id: 'headless-text-1',
+        lineKey: sourceLine.key,
+        entryKey: plan[0].key,
+        page: 0,
+        rect: sourceLine.rect,
+        baseline: sourceLine.baseline,
+        size: sourceLine.size,
+        width: sourceLine.width,
+        before: sourceLine.text,
+        text: 'Headless replacement line',
+        color: '#111111',
+        background: '#ffffff',
+      };
+
+      const savedBytes = await buildEditedPdfBytes(
+        first.pdf,
+        plan,
+        first.pdf.numPages,
+        false,
+        [],
+        [],
+        [edit],
+      );
+      await first.task.destroy();
+
+      const saved = await openPdf(savedBytes);
+      const savedPage = await saved.pdf.getPage(1);
+      const savedMarkers = await markersOnPage(saved.pdf, 0);
+      const savedLines = await readPageText(savedPage);
+      const savedLine = savedLines.find(
+        (line) => line.editId === edit.id,
+      );
+      const savedText = await savedPage.getTextContent();
+      const replacementInPageText = savedText.items.some(
+        (item) => 'str' in item && item.str.includes(edit.text),
+      );
+      const originalHidden = !savedLines.some((line) =>
+        line.text.includes('Line 1:'),
+      );
+      const noDuplicate =
+        savedLines.filter((line) => line.editId === edit.id).length === 1;
+
+      const secondEdit = {
+        ...edit,
+        lineKey: savedLine?.key ?? edit.lineKey,
+        rect: savedLine?.rect ?? edit.rect,
+        baseline: savedLine?.baseline ?? edit.baseline,
+        size: savedLine?.size ?? edit.size,
+        width: savedLine?.width ?? edit.width,
+        before: savedLine?.text ?? edit.text,
+        text: 'Headless second version',
+      };
+      const secondBytes = await buildEditedPdfBytes(
+        saved.pdf,
+        plan,
+        saved.pdf.numPages,
+        false,
+        [],
+        [],
+        [secondEdit],
+      );
+      await saved.task.destroy();
+
+      const second = await openPdf(secondBytes);
+      const secondPage = await second.pdf.getPage(1);
+      const secondMarkers = await markersOnPage(second.pdf, 0);
+      const secondLines = await readPageText(secondPage);
+      const secondLine = secondLines.find(
+        (line) => line.editId === edit.id,
+      );
+      const markerUpdated =
+        secondMarkers.length === 1 && secondMarkers[0].text === secondEdit.text;
+      const reEdited = secondLine?.text === secondEdit.text;
+
+      // Move the edited page to the end and save again.
+      const moved = planReducer(
+        { plan: identityPlan(second.pdf.numPages), history: [] },
+        { type: 'move', index: 0, delta: second.pdf.numPages - 1 },
+      );
+      const lastIndex = second.pdf.numPages - 1;
+      const movedEdit = {
+        ...secondEdit,
+        entryKey: moved.plan[lastIndex].key,
+        text: 'Headless moved line',
+      };
+      const movedBytes = await buildEditedPdfBytes(
+        second.pdf,
+        moved.plan,
+        second.pdf.numPages,
+        false,
+        [],
+        [],
+        [movedEdit],
+      );
+      await second.task.destroy();
+
+      const followed = await openPdf(movedBytes);
+      const lastMarkers = await markersOnPage(followed.pdf, lastIndex);
+      const lastLines = await readPageText(
+        await followed.pdf.getPage(lastIndex + 1),
+      );
+      const firstLinesAfterMove = await readPageText(
+        await followed.pdf.getPage(1),
+      );
+      const followedPage =
+        lastMarkers.length === 1 &&
+        lastMarkers[0].text === movedEdit.text &&
+        lastLines.some((line) => line.text === movedEdit.text) &&
+        !firstLinesAfterMove.some((line) => line.text === movedEdit.text);
+      await followed.task.destroy();
+
+      report.pdfTextEdits = {
+        lineCount: firstLines.length,
+        lineFound: true,
+        markerSaved: savedMarkers.length === 1 && savedMarkers[0].text === edit.text,
+        replacementInPageText,
+        originalHidden,
+        noDuplicate,
+        reEdited,
+        markerUpdated,
+        followedPage,
+        survived:
+          savedMarkers.length === 1 &&
+          savedMarkers[0].text === edit.text &&
+          replacementInPageText &&
+          originalHidden &&
+          noDuplicate &&
+          reEdited &&
+          markerUpdated &&
+          followedPage,
+      };
+    } catch (error) {
+      report.pdfTextEditsError = describeError(error);
+    }
+  }
+
   // Split a fixture into two parts, import one through the raw-bytes command,
   // then merge the parts back and count pages with pdf.js.
   if (config.pdfPath && config.libraryRoot) {
