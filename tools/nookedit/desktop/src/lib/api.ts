@@ -1,5 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
+import type { Theme } from './theme';
+
 export type DocumentRecord = {
   id: string;
   name: string;
@@ -55,6 +57,7 @@ export type Draft = {
 
 export type Settings = {
   libraryPath?: string | null;
+  theme?: Theme;
 };
 
 export type HeadlessConfig = {

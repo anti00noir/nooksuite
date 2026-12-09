@@ -9,5 +9,6 @@ export {
 } from './ShortcutsDialog';
 export { AppLoading, LoadingState, Skeleton } from './Skeleton';
 export { StatusBar } from './StatusBar';
+export { ThemeToggle } from './ThemeToggle';
 export { Toast } from './Toast';
 export { Toolbar, ToolbarGroup, ToolbarSpacer } from './Toolbar';

@@ -165,7 +165,9 @@ implementation of the format. Tauri commands (`open_library`, `import_documents`
 `remove_draft`, `list_drafts`) wrap those operations. The remembered
 library path lives in
 `settings.json` in the app config directory, so the app reopens the last library
-on launch.
+on launch. The same file stores the `dark` or `light` theme preference; the
+webview applies it as `data-theme` on the document root, where `src/styles.css`
+selects the matching token block.
 
 `read_document_bytes` returns `tauri::ipc::Response`, so large files reach the
 webview as an `ArrayBuffer` instead of a JSON array of numbers.

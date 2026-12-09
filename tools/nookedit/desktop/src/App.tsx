@@ -1,4 +1,11 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 
@@ -11,12 +18,14 @@ import {
   type Draft,
   type HeadlessConfig,
   type LibrarySnapshot,
+  type Settings,
 } from './lib/api';
 import { describeError } from './lib/errors';
 import {
   DEFAULT_LIBRARY_VIEW,
   type LibraryViewState,
 } from './lib/library-view';
+import { applyTheme, initialTheme, isTheme, type Theme } from './lib/theme';
 import { AppLoading } from './ui';
 
 // The editor, PDF viewer, and Markdown renderer are only needed once a
@@ -43,6 +52,8 @@ export default function App() {
   const [libraryView, setLibraryView] = useState<LibraryViewState>(() => ({
     ...DEFAULT_LIBRARY_VIEW,
   }));
+  const [theme, setTheme] = useState<Theme>(initialTheme);
+  const settingsRef = useRef<Settings>({});
 
   const available = isTauri();
   const openRecord =
@@ -68,6 +79,28 @@ export default function App() {
   useEffect(() => {
     void refreshDrafts();
   }, [refreshDrafts]);
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
+
+  function chooseTheme(next: Theme) {
+    setTheme(next);
+    applyTheme(next);
+
+    const settings = { ...settingsRef.current, theme: next };
+    settingsRef.current = settings;
+
+    if (available) {
+      void api
+        .saveSettings(settings)
+        .catch((cause) => console.warn('Could not save theme', cause));
+    }
+  }
+
+  function toggleTheme() {
+    chooseTheme(theme === 'dark' ? 'light' : 'dark');
+  }
 
   function updateRecord(updated: DocumentRecord) {
     setSnapshot((current) =>
@@ -99,7 +132,9 @@ export default function App() {
 
     try {
       const next = await api.openLibrary(path);
-      await api.saveSettings({ libraryPath: next.root });
+      const settings = { ...settingsRef.current, libraryPath: next.root };
+      await api.saveSettings(settings);
+      settingsRef.current = settings;
       setSnapshot(next);
       setOpenId(null);
       setLibraryView({ ...DEFAULT_LIBRARY_VIEW });
@@ -144,6 +179,12 @@ export default function App() {
 
       try {
         const settings = await api.loadSettings();
+        settingsRef.current = settings;
+
+        if (isTheme(settings.theme)) {
+          setTheme(settings.theme);
+          applyTheme(settings.theme);
+        }
 
         if (settings.libraryPath && (await openLibrary(settings.libraryPath))) {
           return;
@@ -193,6 +234,8 @@ export default function App() {
         busy={busy}
         defaultPath={defaultPath}
         error={error}
+        theme={theme}
+        onToggleTheme={toggleTheme}
         onChoose={() => void chooseLibrary()}
         onUseDefault={() => void useDefaultLibrary()}
       />
@@ -206,6 +249,8 @@ export default function App() {
           root={snapshot.root}
           libraryId={snapshot.libraryId}
           record={openRecord}
+          theme={theme}
+          onToggleTheme={toggleTheme}
           onBack={() => {
             setOpenId(null);
             void refreshDrafts();
@@ -225,6 +270,8 @@ export default function App() {
       error={error}
       notice={notice}
       viewState={libraryView}
+      theme={theme}
+      onToggleTheme={toggleTheme}
       onViewState={setLibraryView}
       onSnapshot={setSnapshot}
       onOpenLibrary={openLibrary}

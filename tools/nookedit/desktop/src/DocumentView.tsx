@@ -21,6 +21,7 @@ import {
   SegmentedControl,
   ShortcutsDialog,
   StatusBar,
+  ThemeToggle,
   Toast,
   type MenuItem,
   type ShortcutGroup,
@@ -61,11 +62,14 @@ import {
   LINE_ENDING_LABELS,
   LINE_ENDING_OPTIONS,
 } from './lib/text';
+import type { Theme } from './lib/theme';
 
 type Props = {
   root: string;
   libraryId: string;
   record: DocumentRecord;
+  theme: Theme;
+  onToggleTheme: () => void;
   onBack: () => void;
   onRecordUpdated: (record: DocumentRecord) => void;
   onLibraryChanged: () => Promise<void>;
@@ -75,6 +79,8 @@ export function DocumentView({
   root,
   libraryId,
   record,
+  theme,
+  onToggleTheme,
   onBack,
   onRecordUpdated,
   onLibraryChanged,
@@ -830,6 +836,8 @@ export function DocumentView({
                 />
               )
             ) : null}
+
+            <ThemeToggle theme={theme} onToggle={onToggleTheme} />
 
             {canSave && (
               <Button

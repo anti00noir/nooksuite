@@ -92,6 +92,9 @@ fallback used by NookBin.
    `Ctrl+Shift+S` exports a copy from any document.
 6. **Reopen** — the app opens the saved library on launch and shows what is on
    disk, including documents added by another NookSuite tool.
+7. **Appearance** — the sun/moon button on the setup card, library header, and
+   document header switches between the dark and light themes. The choice is
+   saved in `settings.json` next to the library path and restored on launch.
 
 ## Keyboard
 
@@ -153,8 +156,9 @@ document stays the focus, and the app never hides what it is about to do.
   loading lazily.
 
 Build UI from `src/ui/` primitives and the tokens in `src/styles.css` rather
-than one-off colors or radii. Dark is the default; the tokens are structured so
-a light theme can be added later without rewriting components.
+than one-off colors or radii. Dark and light are both shipped; the light palette
+is a token override selected by `data-theme="light"` on the document root, so
+components do not branch on the theme.
 
 Deferred work and known limits are tracked in
 [`docs/deferred-work.md`](../../../docs/deferred-work.md).
@@ -252,7 +256,8 @@ npm run spike:headless -- --debug          # force the debug build
 - `../../../crates/nooksuite-library/src/drafts.rs` — crash-recovery drafts in
   the app config directory, with atomic writes and conflict metadata.
 - `../../../crates/nooksuite-library/src/settings.rs` — `settings.json` in the
-  app config directory; the host reads the same file.
+  app config directory; holds the library path and theme, and the host reads the
+  same file.
 - `src-tauri/src/lib.rs` — Tauri commands (`open_library`, `import_documents`,
   `import_bytes`, `rename_document`, `remove_document`, `read_document_text`,
   `read_text_document`, `read_text_document_as`, `read_document_bytes`,

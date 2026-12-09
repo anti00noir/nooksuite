@@ -22,6 +22,7 @@ import {
   IconButton,
   SegmentedControl,
   ShortcutsDialog,
+  ThemeToggle,
   Toast,
   Toolbar,
   ToolbarSpacer,
@@ -40,6 +41,7 @@ import { api, type DocumentRecord, type Draft, type LibrarySnapshot } from './li
 import { documentFormat } from './lib/documents';
 import { describeError } from './lib/errors';
 import { formatDateTime, formatSize } from './lib/format';
+import type { Theme } from './lib/theme';
 import {
   hasOpenDialog,
   isTypingTarget,
@@ -61,6 +63,8 @@ type Props = {
   error: string | null;
   notice: string | null;
   viewState: LibraryViewState;
+  theme: Theme;
+  onToggleTheme: () => void;
   onViewState: Dispatch<SetStateAction<LibraryViewState>>;
   onSnapshot: (snapshot: LibrarySnapshot) => void;
   onOpenLibrary: (path: string) => Promise<boolean>;
@@ -77,6 +81,8 @@ export function LibraryView({
   error,
   notice,
   viewState,
+  theme,
+  onToggleTheme,
   onViewState,
   onSnapshot,
   onOpenLibrary,
@@ -524,6 +530,7 @@ export function LibraryView({
             icon={<KeyboardIcon />}
             onClick={() => setShortcutsOpen(true)}
           />
+          <ThemeToggle theme={theme} onToggle={onToggleTheme} />
         </div>
       </header>
 

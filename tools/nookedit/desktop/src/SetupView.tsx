@@ -1,11 +1,14 @@
-import { Alert, Button } from './ui';
+import { Alert, Button, ThemeToggle } from './ui';
 import { FolderIcon } from './ui/icons';
+import type { Theme } from './lib/theme';
 
 type Props = {
   available: boolean;
   busy: boolean;
   defaultPath: string | null;
   error: string | null;
+  theme: Theme;
+  onToggleTheme: () => void;
   onChoose: () => void;
   onUseDefault: () => void;
 };
@@ -15,13 +18,18 @@ export function SetupView({
   busy,
   defaultPath,
   error,
+  theme,
+  onToggleTheme,
   onChoose,
   onUseDefault,
 }: Props) {
   return (
     <main className="setup">
       <section className="setup-card">
-        <p className="eyebrow">NookEdit</p>
+        <div className="setup-head">
+          <p className="eyebrow">NookEdit</p>
+          <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+        </div>
         <h1>Choose a library</h1>
         <p className="setup-copy">
           Documents live in a folder you pick. NookBin will read the same library

@@ -1,6 +1,6 @@
 # Deferred work
 
-Last updated: 2026-12-05
+Last updated: 2026-12-09
 
 The NookEdit UI/UX rollout (foundation, shared shell, library workspace, and
 keyboard/navigation polish) is complete. This file records the work that was
@@ -10,9 +10,6 @@ intentionally deferred or remains a known limitation.
 
 ### UI and platform
 
-- **Light theme toggle.** The tokens are structured so a light theme can be
-  added later, but dark is still the only shipped theme and there is no switch
-  yet.
 - **Office editing.** DOCX, ODT, and XLSX stay read-only previews. Export copies
   the original bytes; editing and round-tripping are deferred.
 

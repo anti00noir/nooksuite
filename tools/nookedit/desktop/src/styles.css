@@ -14,6 +14,18 @@
   --surface-raised: #14171a;
   --code-bg: #262a2e;
 
+  /* Theme-dependent tints and scrims */
+  --tint-hover: rgba(255, 255, 255, 0.045);
+  --tint-active: rgba(255, 255, 255, 0.09);
+  --overlay: rgba(8, 12, 16, 0.72);
+  --overlay-surface: rgba(18, 24, 30, 0.92);
+  --topbar-bg: rgba(24, 26, 28, 0.88);
+  --dialog-backdrop: rgba(5, 8, 10, 0.65);
+  --field-bg: #0a0b0c;
+  --code-block-bg: #0a0b0c;
+  --page-hover-bg: #181c1f;
+  --danger-button-border: rgba(255, 138, 138, 0.45);
+
   /* Lines */
   --border: #2c3034;
   --border-strong: #41474d;
@@ -90,6 +102,78 @@
   --panel-2: var(--surface-2);
   --muted: var(--text-muted);
   --bad: var(--danger);
+}
+
+/*
+ * Light theme. The default tokens above stay dark; this override is selected
+ * by `data-theme="light"` on <html>. Accent and semantic colors are darkened
+ * so they keep contrast on white surfaces.
+ */
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  /* Surfaces */
+  --bg: #f4f6f8;
+  --surface-1: #ffffff;
+  --surface-2: #f1f3f6;
+  --surface-3: #e9edf1;
+  --surface-4: #e2e7ec;
+  --surface-hover: #e8edf2;
+  --surface-sunken: #eef1f4;
+  --surface-deep: #e9edf1;
+  --surface-inset: #fbfcfd;
+  --surface-raised: #ffffff;
+  --code-bg: #eceff3;
+
+  /* Lines */
+  --border: #d8dde3;
+  --border-strong: #b7c0c9;
+
+  /* Text */
+  --text: #171a1d;
+  --text-muted: #5b646d;
+  --text-faint: #7b8590;
+  --text-body: #2c3238;
+  --text-on-accent: #ffffff;
+
+  /* Accent */
+  --accent: #0b5fd0;
+  --accent-bright: #084aab;
+  --accent-soft: rgba(11, 95, 208, 0.12);
+
+  /* Semantic */
+  --danger: #b42318;
+  --danger-text: #8a1f16;
+  --danger-text-soft: #a33227;
+  --danger-soft: rgba(180, 35, 24, 0.08);
+  --danger-soft-strong: rgba(180, 35, 24, 0.14);
+  --danger-soft-stronger: rgba(180, 35, 24, 0.2);
+  --danger-border: rgba(180, 35, 24, 0.3);
+  --warning: #8a5a00;
+  --warning-soft: rgba(138, 90, 0, 0.08);
+  --warning-border: rgba(138, 90, 0, 0.35);
+  --success: #17643a;
+  --success-text: #0f5132;
+  --success-soft: rgba(23, 100, 58, 0.1);
+  --success-border: rgba(23, 100, 58, 0.3);
+  --danger-button-border: rgba(180, 35, 24, 0.35);
+
+  /* Elevation */
+  --shadow-1: 0 1px 2px rgba(16, 24, 32, 0.08);
+  --shadow-2: 0 6px 18px rgba(16, 24, 32, 0.12);
+  --shadow-3: 0 20px 60px rgba(16, 24, 32, 0.16);
+  --shadow-4: 0 24px 70px rgba(16, 24, 32, 0.22);
+
+  /* Theme-dependent tints and scrims */
+  --tint-hover: rgba(15, 23, 32, 0.04);
+  --tint-active: rgba(15, 23, 32, 0.08);
+  --overlay: rgba(232, 237, 242, 0.72);
+  --overlay-surface: rgba(255, 255, 255, 0.94);
+  --topbar-bg: rgba(250, 251, 252, 0.88);
+  --dialog-backdrop: rgba(20, 28, 36, 0.35);
+  --field-bg: #ffffff;
+  --code-block-bg: #f1f3f6;
+  --page-hover-bg: #e8edf2;
 }
 
 * {
@@ -173,7 +257,7 @@ button.ghost.danger {
 }
 
 button.danger {
-  border-color: rgba(255, 138, 138, 0.45);
+  border-color: var(--danger-button-border);
   background: var(--danger-soft-strong);
   color: var(--danger-text);
 }
@@ -526,12 +610,11 @@ button.ui-icon-button {
 }
 
 .setup-card {
-  width: min(560px, 100%);
-  padding: 32px;
+  width: min(560px, 100%);  padding: 32px;
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   background: var(--panel);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-3);
 }
 
 .eyebrow {
@@ -540,6 +623,17 @@ button.ui-icon-button {
   font-size: 11px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
+}
+
+.setup-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.setup-head .eyebrow {
+  padding-top: 6px;
 }
 
 .setup-card h1 {
@@ -588,7 +682,7 @@ button.ui-icon-button {
   gap: 24px;
   padding: 18px 28px;
   border-bottom: 1px solid var(--border);
-  background: rgba(24, 26, 28, 0.88);
+  background: var(--topbar-bg);
   backdrop-filter: blur(8px);
 }
 
@@ -742,7 +836,7 @@ button.ui-icon-button {
 }
 
 .doc-row:hover {
-  background: rgba(255, 255, 255, 0.025);
+  background: var(--tint-hover);
 }
 
 .doc-row.is-selected {
@@ -851,7 +945,7 @@ button.ui-icon-button {
   z-index: 20;
   display: grid;
   place-items: center;
-  background: rgba(8, 12, 16, 0.72);
+  background: var(--overlay);
   backdrop-filter: blur(2px);
   pointer-events: none;
 }
@@ -860,7 +954,7 @@ button.ui-icon-button {
   padding: 28px 40px;
   border: 2px dashed var(--accent);
   border-radius: var(--radius-lg);
-  background: rgba(18, 24, 30, 0.92);
+  background: var(--overlay-surface);
   font-size: 16px;
 }
 
@@ -1013,12 +1107,12 @@ button.back {
 }
 
 .office-tab:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--tint-hover);
 }
 
 .office-tab.active {
   border-color: var(--border);
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--tint-active);
   color: var(--text);
 }
 
@@ -1071,7 +1165,7 @@ button.back {
 }
 
 .footer-action:hover {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--tint-hover);
 }
 
 .footer-action:disabled {
@@ -1247,7 +1341,7 @@ button.back {
 }
 
 .csv-table tbody tr:hover {
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--tint-hover);
 }
 
 .csv-table .csv-rownum {
@@ -1330,7 +1424,7 @@ button.back {
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  background: #0a0b0c;
+  background: var(--code-block-bg);
 }
 
 .markdown pre code {
@@ -1571,7 +1665,7 @@ button.back {
   position: relative;
   margin: 0 auto;
   background: #fff;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-2);
 }
 
 .pdf-canvas {
@@ -1697,7 +1791,7 @@ button.back {
 
 .pdf-annotation-textbox.is-selected {
   border-color: var(--accent);
-  background: rgba(74, 158, 255, 0.08);
+  background: var(--accent-soft);
 }
 
 .pdf-annotation-textbox.is-draft:not(.is-selected) {
@@ -1898,7 +1992,7 @@ button.back {
   border: 1px solid var(--border);
   border-radius: 5px;
   outline: none;
-  background: #0a0b0c;
+  background: var(--field-bg);
   color: var(--text);
   font: inherit;
   font-size: 12px;
@@ -1933,7 +2027,7 @@ button.back {
 
 .pdf-text-line:hover {
   border-color: var(--accent);
-  background: rgba(124, 196, 255, 0.12);
+  background: var(--accent-soft);
 }
 
 .pdf-text-line.is-selected {
@@ -2006,7 +2100,7 @@ button.back {
   border: 1px solid var(--border);
   border-radius: 5px;
   outline: none;
-  background: #0a0b0c;
+  background: var(--field-bg);
   color: var(--text);
   font: inherit;
   font-size: 12px;
@@ -2112,7 +2206,7 @@ button.back {
 
 .pdf-page-open:hover:not(:disabled) {
   border-color: var(--border-strong);
-  background: #181c1f;
+  background: var(--page-hover-bg);
 }
 
 .pdf-page-open:focus-visible {
@@ -2124,7 +2218,7 @@ button.back {
   display: block;
   max-width: 100%;
   background: #fff;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-2);
 }
 
 .pdf-page-number {
@@ -2134,7 +2228,7 @@ button.back {
   padding: 2px 7px;
   border-radius: var(--radius-pill);
   background: rgba(10, 11, 12, 0.82);
-  color: var(--text);
+  color: #fff;
   font-size: 11px;
 }
 
@@ -2190,7 +2284,7 @@ button.back {
 .image-stage canvas {
   max-width: 100%;
   max-height: 100%;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-2);
 }
 
 /* Dialog */
@@ -2202,7 +2296,7 @@ button.back {
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgba(5, 8, 10, 0.65);
+  background: var(--dialog-backdrop);
 }
 
 .dialog {
@@ -2211,7 +2305,7 @@ button.back {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--panel);
-  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--shadow-4);
 }
 
 .dialog h2 {
