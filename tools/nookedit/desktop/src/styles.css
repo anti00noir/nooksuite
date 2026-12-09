@@ -1883,6 +1883,26 @@ button.back {
   font-size: 12px;
 }
 
+.pdf-annotation-size {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pdf-annotation-size select {
+  min-width: 76px;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-inset);
+  color: var(--text);
+  font: inherit;
+}
+
 .pdf-annotation-scroll {
   flex: 1;
   min-height: 0;

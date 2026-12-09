@@ -507,6 +507,7 @@ export async function runHeadless(config: HeadlessConfig) {
         { x: 280, y: 520 },
       );
       textBox.contents = 'Draft free text — café\nsecond line';
+      textBox.fontSize = 18;
 
       const firstBytes = await buildEditedPdfBytes(
         first.pdf,
@@ -580,6 +581,7 @@ export async function runHeadless(config: HeadlessConfig) {
         savedText.rects[0].every(
           (value, index) => Math.abs(value - textBox.rects[0][index]) <= 1,
         );
+      const textSizeSaved = savedText?.fontSize === 18;
 
       // Rotate the annotated page and move it to the end. The old note, the
       // new note, and the rotation must all land on the new page index.
@@ -760,6 +762,7 @@ export async function runHeadless(config: HeadlessConfig) {
           deleted: false,
           nextContents: 'Edited free text — café\nsecond line',
           geometry: resizedText,
+          fontSize: 24,
         });
       }
 
@@ -858,6 +861,7 @@ export async function runHeadless(config: HeadlessConfig) {
         );
       const textEdited =
         changedText?.contents === 'Edited free text — café\nsecond line';
+      const textSizeEdited = changedText?.fontSize === 24;
       const textResized =
         !!changedText &&
         !!movedText &&
@@ -885,6 +889,7 @@ export async function runHeadless(config: HeadlessConfig) {
         squigglyDraftResized,
         inkSaved,
         textSaved,
+        textSizeSaved,
         rotationAfterMove: rotations[lastPage] ?? null,
         editedCount: editedAnnotations.length,
         noteFollowedPage: followed?.page === lastPage,
@@ -902,6 +907,7 @@ export async function runHeadless(config: HeadlessConfig) {
         inkMoved,
         textEdited,
         textResized,
+        textSizeEdited,
         annotationsSurvived:
           noteSaved &&
           highlightSaved &&
@@ -912,6 +918,7 @@ export async function runHeadless(config: HeadlessConfig) {
           squigglyDraftResized &&
           inkSaved &&
           textSaved &&
+          textSizeSaved &&
           rotations[lastPage] === 90 &&
           followed?.page === lastPage &&
           originalNote?.page === lastPage &&
@@ -926,7 +933,8 @@ export async function runHeadless(config: HeadlessConfig) {
           inkEdited &&
           inkMoved &&
           textEdited &&
-          textResized,
+          textResized &&
+          textSizeEdited,
       };
 
       await changed.task.destroy();

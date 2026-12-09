@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 
 import {
   annotationLabel,
+  TEXT_FONT_SIZES,
   type AnnotationTool,
   type DisplayAnnotation,
 } from './lib/pdf-annotations';
@@ -10,7 +11,9 @@ type Props = {
   annotations: DisplayAnnotation[];
   tool: AnnotationTool;
   selectedId: string | null;
+  textSize: number;
   onToolChange: (tool: AnnotationTool) => void;
+  onTextSizeChange: (size: number) => void;
   onGoToPage: (page: number) => void;
   onSelect: (annotation: DisplayAnnotation) => void;
   onRemoveDraft: (id: string) => void;
@@ -66,7 +69,9 @@ export function PdfAnnotationPanel({
   annotations,
   tool,
   selectedId,
+  textSize,
   onToolChange,
+  onTextSizeChange,
   onGoToPage,
   onSelect,
   onRemoveDraft,
@@ -86,6 +91,15 @@ export function PdfAnnotationPanel({
   }, [annotations]);
 
   const activeTool = TOOLS.find((item) => item.value === tool);
+  const selectedText =
+    annotations.find(
+      (annotation) => annotation.id === selectedId && annotation.kind === 'text',
+    ) ?? null;
+  const showTextSize = tool === 'text' || !!selectedText;
+  const textSizeValue = selectedText?.fontSize ?? textSize;
+  const textSizes: number[] = Array.from(TEXT_FONT_SIZES);
+  if (!textSizes.includes(textSizeValue)) textSizes.push(textSizeValue);
+  textSizes.sort((a, b) => a - b);
 
   return (
     <aside className="pdf-annotation-panel" aria-label="PDF annotations">
@@ -131,6 +145,25 @@ export function PdfAnnotationPanel({
             Select an annotation to edit its comment, drag it to move, or
             delete it. Drag a corner to resize markup or a text box.
           </p>
+        )}
+
+        {showTextSize && (
+          <label className="pdf-annotation-size">
+            <span>Text size</span>
+            <select
+              value={textSizeValue}
+              onChange={(event) =>
+                onTextSizeChange(Number(event.target.value))
+              }
+              aria-label="Text box font size"
+            >
+              {textSizes.map((size) => (
+                <option key={size} value={size}>
+                  {size} pt
+                </option>
+              ))}
+            </select>
+          </label>
         )}
       </div>
 

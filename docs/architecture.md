@@ -218,7 +218,8 @@ than another branch in the viewer.
   comment at a PDF-space point, Highlight, Underline, Strikeout, and Squiggly
   tools turn a drag into a `QuadPoints` quad, the Draw tool records freehand
   strokes as `InkList` paths, and the Text box tool creates a `FreeText` rect
-  whose text is typed in the panel and drawn as an HTML box. The page canvas
+  whose text is typed in the panel and drawn as an HTML box at the chosen point
+  size. The page canvas
   skips appearance streams for the annotation kinds the overlay owns while
   still painting form widgets, so saved text boxes are not painted twice.
   Drafts are keyed by page-plan entry, so they follow their page through
@@ -303,11 +304,11 @@ replacements with Helvetica, so characters outside its WinAnsi set become `?`.
 A longer replacement shrinks toward the original line width, down to a 4 pt
 floor, and an empty replacement leaves a blank cover. Because the save covers
 the old text and appends a redraw plus a hidden marker, re-saving an edited line
-adds another layer and grows the file. Free-text appearances use Helvetica at a
-fixed 12 pt size, so characters outside
-its WinAnsi set are drawn as `?` while the stored comment keeps them. Replies
-and other annotation types are not created. XFA forms and signature fields are
-not supported. When a page is duplicated, its widgets and its already-saved annotations are presented
+adds another layer and grows the file. Free-text appearances use Helvetica at
+the point size chosen in the panel (6–72 pt, default 12 pt), so characters
+outside its WinAnsi set are drawn as `?` while the stored comment keeps them.
+Replies and other annotation types are not created. XFA forms and signature
+fields are not supported. When a page is duplicated, its widgets and its already-saved annotations are presented
 on the first copy only, even though the rewritten PDF contains both copies. Page
 edits rebuild the document through pdf.js, so catalog features that
 `extractPages()` does not copy can still be lost; flattening is not offered.

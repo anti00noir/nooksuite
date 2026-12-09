@@ -25,9 +25,9 @@ intentionally deferred or remains a known limitation.
 - **New annotations.** Sticky notes, text markup (highlight, underline,
   strikeout, and squiggly), ink, and free-text boxes are created, and all can
   carry a comment. Replies and other annotation types are not created.
-- **Free-text appearance.** Text boxes are drawn with Helvetica at a fixed
-  12 pt size, and characters outside its WinAnsi set appear as `?` in the page
-  appearance; the stored comment keeps the original characters.
+- **Free-text appearance.** Text boxes use Helvetica and a chosen point size
+  (6–72 pt, default 12 pt). Characters outside its WinAnsi set appear as `?` in
+  the page appearance; the stored comment keeps the original characters.
 - **Saved annotations.** Existing notes, text markup, ink, and text boxes are
   read and displayed, note text and annotation comments can be edited,
   annotations can be dragged to move, text markup and text boxes can be resized

@@ -65,6 +65,7 @@ import {
   resizeQuads,
   resizeRect,
   squigglyPoints,
+  TEXT_FONT_SIZE,
   translateInkLists,
   translateQuads,
   translateRects,
@@ -124,6 +125,7 @@ function toSavedChange(
   nextContents: string,
   move?: AnnotationMove,
   geometry?: PdfGeometry,
+  fontSize?: number,
 ): SavedAnnotationChange {
   return {
     id: annotation.id,
@@ -137,6 +139,7 @@ function toSavedChange(
     nextContents,
     move,
     geometry,
+    fontSize,
   };
 }
 
@@ -204,8 +207,12 @@ export function PdfViewer({
   const [savedGeometry, setSavedGeometry] = useState<
     Record<string, PdfGeometry>
   >({});
+  const [savedFontSizes, setSavedFontSizes] = useState<Record<string, number>>(
+    {},
+  );
   const [removedSaved, setRemovedSaved] = useState<string[]>([]);
   const [tool, setTool] = useState<AnnotationTool>('select');
+  const [textSize, setTextSize] = useState(TEXT_FONT_SIZE);
   const [showAnnotations, setShowAnnotations] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showText, setShowText] = useState(false);
@@ -239,10 +246,16 @@ export function PdfViewer({
 
       const move = savedMoves[annotation.id];
       const geometry = savedGeometry[annotation.id];
+      const fontSize = savedFontSizes[annotation.id];
       const contentsChanged =
         savedEdits[annotation.id] !== undefined &&
         savedEdits[annotation.id] !== annotation.contents;
-      if (!contentsChanged && !hasMove(move) && !geometry) continue;
+      const sizeChanged =
+        fontSize !== undefined &&
+        fontSize !== (annotation.fontSize ?? TEXT_FONT_SIZE);
+      if (!contentsChanged && !hasMove(move) && !geometry && !sizeChanged) {
+        continue;
+      }
 
       changes.push(
         toSavedChange(
@@ -251,12 +264,20 @@ export function PdfViewer({
           savedEdits[annotation.id] ?? annotation.contents,
           !geometry && hasMove(move) ? move : undefined,
           geometry,
+          sizeChanged ? fontSize : undefined,
         ),
       );
     }
 
     return changes;
-  }, [annotations, removedSaved, savedEdits, savedMoves, savedGeometry]);
+  }, [
+    annotations,
+    removedSaved,
+    savedEdits,
+    savedMoves,
+    savedGeometry,
+    savedFontSizes,
+  ]);
   const annotationDirty = drafts.length > 0 || savedChanges.length > 0;
   const textDirty = textEdits.length > 0;
   const dirty = planDirty || formDirty || annotationDirty || textDirty;
@@ -303,14 +324,17 @@ export function PdfViewer({
       const contents = savedEdits[annotation.id] ?? annotation.contents;
       const move = savedMoves[annotation.id];
       const geometry = savedGeometry[annotation.id];
+      const fontSize = savedFontSizes[annotation.id] ?? annotation.fontSize;
       const moved = !geometry && hasMove(move);
       const contentsChanged =
         savedEdits[annotation.id] !== undefined &&
         savedEdits[annotation.id] !== annotation.contents;
+      const sizeChanged = savedFontSizes[annotation.id] !== undefined;
       shown.push({
         ...annotation,
         page,
         contents,
+        fontSize,
         rects: geometry
           ? geometry.rects
           : moved
@@ -324,7 +348,7 @@ export function PdfViewer({
         inkLists: moved
           ? translateInkLists(annotation.inkLists, move.dx, move.dy)
           : annotation.inkLists,
-        edited: contentsChanged || moved || !!geometry,
+        edited: contentsChanged || moved || !!geometry || sizeChanged,
       });
     }
     for (const draft of drafts) {
@@ -340,6 +364,7 @@ export function PdfViewer({
         contents: draft.contents,
         title: 'You',
         color: draft.color,
+        fontSize: draft.fontSize ?? TEXT_FONT_SIZE,
         draft: true,
       });
     }
@@ -352,6 +377,7 @@ export function PdfViewer({
     savedEdits,
     savedMoves,
     savedGeometry,
+    savedFontSizes,
   ]);
 
   const currentAnnotations = useMemo(
@@ -443,8 +469,10 @@ export function PdfViewer({
     setSavedEdits({});
     setSavedMoves({});
     setSavedGeometry({});
+    setSavedFontSizes({});
     setRemovedSaved([]);
     setTool('select');
+    setTextSize(TEXT_FONT_SIZE);
     setSelectedId(null);
     setShowText(false);
     setTextLines([]);
@@ -759,6 +787,7 @@ export function PdfViewer({
       setSavedEdits({});
       setSavedMoves({});
       setSavedGeometry({});
+      setSavedFontSizes({});
       setRemovedSaved([]);
       setSelectedId(null);
       setTool('select');
@@ -977,6 +1006,7 @@ export function PdfViewer({
         viewport,
         start,
         end,
+        textSize,
       ),
     ]);
     setSelectedId(id);
@@ -1089,6 +1119,34 @@ export function PdfViewer({
     });
   }
 
+  function changeTextSize(size: number) {
+    setTextSize(size);
+
+    const draft = drafts.find(
+      (item) => item.id === selectedId && item.kind === 'text',
+    );
+    if (draft) {
+      setDrafts((current) =>
+        current.map((item) =>
+          item.id === draft.id ? { ...item, fontSize: size } : item,
+        ),
+      );
+      return;
+    }
+
+    const saved = annotations.find(
+      (item) => item.id === selectedId && item.kind === 'text',
+    );
+    if (!saved) return;
+
+    setSavedFontSizes((current) => {
+      const next = { ...current };
+      if (size === (saved.fontSize ?? TEXT_FONT_SIZE)) delete next[saved.id];
+      else next[saved.id] = size;
+      return next;
+    });
+  }
+
   function moveAnnotation(id: string, dx: number, dy: number) {
     if (drafts.some((draft) => draft.id === id)) {
       setDrafts((current) =>
@@ -1165,6 +1223,7 @@ export function PdfViewer({
     setSavedEdits({});
     setSavedMoves({});
     setSavedGeometry({});
+    setSavedFontSizes({});
     setRemovedSaved([]);
     setSelectedId(null);
     setTool('select');
@@ -1490,7 +1549,9 @@ export function PdfViewer({
             annotations={displayAnnotations}
             tool={tool}
             selectedId={selectedId}
+            textSize={textSize}
             onToolChange={setTool}
+            onTextSizeChange={changeTextSize}
             onGoToPage={openPage}
             onSelect={(annotation) => setSelectedId(annotation.id)}
             onRemoveDraft={removeDraft}
@@ -2002,7 +2063,7 @@ function AnnotationLayer({
               top: box.top,
               width: box.width,
               height: box.height,
-              fontSize: 12 * viewport.scale,
+              fontSize: (annotation.fontSize ?? TEXT_FONT_SIZE) * viewport.scale,
             }}
           >
             {annotation.contents || (

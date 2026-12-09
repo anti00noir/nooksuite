@@ -476,6 +476,7 @@ if (report.pdfAnnotations) {
     squigglyDraftResized,
     inkSaved,
     textSaved,
+    textSizeSaved,
     rotationAfterMove,
     editedCount,
     noteFollowedPage,
@@ -493,13 +494,14 @@ if (report.pdfAnnotations) {
     inkMoved,
     textEdited,
     textResized,
+    textSizeEdited,
     annotationsSurvived,
   } = report.pdfAnnotations;
   console.log(
     `pdf annotations: saved=${savedCount} kinds=${JSON.stringify(savedKinds)} ` +
       `note=${noteSaved} highlight=${highlightSaved} markup=${markupSaved} ` +
       `markupComment=${strikeoutCommentSaved} ink=${inkSaved} ` +
-      `text=${textSaved} ` +
+      `text=${textSaved} textSize=${textSizeSaved} ` +
       `draftMoved=${noteDraftMoved}/${strikeoutDraftMoved} ` +
       `draftResized=${squigglyDraftResized} ` +
       `edited=${editedCount} rotation=${rotationAfterMove} ` +
@@ -511,6 +513,7 @@ if (report.pdfAnnotations) {
       `textEdited=${textEdited} ` +
       `savedMoved=${noteMoved}/${strikeoutMoved}/${inkMoved} ` +
       `savedResized=${highlightResized}/${textResized} ` +
+      `textSizeEdited=${textSizeEdited} ` +
       `survived=${annotationsSurvived}`,
   );
 
@@ -520,6 +523,7 @@ if (report.pdfAnnotations) {
     !strikeoutCommentSaved ||
     !inkSaved ||
     !textSaved ||
+    !textSizeSaved ||
     !noteDraftMoved ||
     !strikeoutDraftMoved ||
     !squigglyDraftResized ||
@@ -533,7 +537,8 @@ if (report.pdfAnnotations) {
     !inkEdited ||
     !inkMoved ||
     !textEdited ||
-    !textResized
+    !textResized ||
+    !textSizeEdited
   ) {
     process.exitCode = 1;
     console.error('pdf annotation check failed');

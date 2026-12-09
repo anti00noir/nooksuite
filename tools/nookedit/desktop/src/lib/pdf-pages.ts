@@ -22,6 +22,8 @@ import type {
 import {
   annotationSubtype,
   colorToRgb,
+  normalizeTextFontSize,
+  TEXT_FONT_SIZE,
   translateInkLists,
   translateQuads,
   translateRects,
@@ -74,6 +76,8 @@ export type SavedAnnotationChange = {
   move?: { dx: number; dy: number };
   /** Final geometry when the annotation has been resized. */
   geometry?: PdfGeometry;
+  /** New point size when a free-text box has been resized typographically. */
+  fontSize?: number;
 };
 
 export type PlanState = {
@@ -715,6 +719,7 @@ function applySavedAnnotationChanges(
               change.nextContents,
               rect,
               freeTextFont,
+              change.fontSize ?? freeTextFontSize(dict, pdfLib),
               pdfLib,
             );
           }
@@ -848,12 +853,13 @@ function writeFreeTextAppearance(
   text: string,
   rect: PdfRect,
   font: PDFFont,
+  fontSize: number,
   pdfLib: typeof import('pdf-lib'),
 ): void {
   const { PDFName, PDFNumber, PDFString } = pdfLib;
   const [x, y, width, height] = rect;
-  const size = 12;
-  const leading = 15;
+  const size = normalizeTextFontSize(fontSize);
+  const leading = size * 1.25;
   const padding = 3;
   const lines = wrapFreeText(
     encodableText(font, text.replace(/\r\n?/g, '\n')),
@@ -903,6 +909,28 @@ function writeFreeTextAppearance(
       N: document.context.register(appearance),
     }),
   );
+}
+
+/**
+ * Read the point size from a FreeText `/DA` string.
+ *
+ * Older boxes written by this app and other tools may not include a size, so
+ * fall back to the default instead of failing the whole save.
+ */
+function freeTextFontSize(
+  dict: PDFDict,
+  pdfLib: typeof import('pdf-lib'),
+): number {
+  const { PDFHexString, PDFName, PDFString } = pdfLib;
+  const value = dict.lookup(PDFName.of('DA'));
+  const text =
+    value instanceof PDFString || value instanceof PDFHexString
+      ? value.decodeText()
+      : '';
+  const match = /(?:^|\s)(\d+(?:\.\d+)?)\s+Tf\b/.exec(text);
+  return match
+    ? normalizeTextFontSize(Number.parseFloat(match[1]))
+    : TEXT_FONT_SIZE;
 }
 
 /**
@@ -1123,6 +1151,7 @@ function addAnnotationDrafts(
           draft.contents,
           rect,
           freeTextFont,
+          draft.fontSize ?? TEXT_FONT_SIZE,
           pdfLib,
         );
       }

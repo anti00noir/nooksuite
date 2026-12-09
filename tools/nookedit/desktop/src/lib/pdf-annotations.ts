@@ -23,6 +23,17 @@ export type PdfInkPath = number[];
 /** The active pointer tool in the viewer. */
 export type AnnotationTool = 'select' | AnnotationKind;
 
+/** Default and allowed point sizes for free-text boxes. */
+export const TEXT_FONT_SIZE = 12;
+export const TEXT_FONT_SIZES = [8, 10, 12, 14, 18, 24, 36] as const;
+
+/** Clamp a stored or typed size to something Helvetica can render legibly. */
+export function normalizeTextFontSize(value: unknown): number {
+  const size = Number(value);
+  if (!Number.isFinite(size) || size <= 0) return TEXT_FONT_SIZE;
+  return Math.min(72, Math.max(6, Math.round(size * 10) / 10));
+}
+
 /** An annotation read from the PDF, in PDF user space. */
 export type PageAnnotation = {
   id: string;
@@ -36,6 +47,8 @@ export type PageAnnotation = {
   title: string;
   /** CSS color for the overlay. */
   color: string;
+  /** Point size for free-text boxes; other kinds keep the default. */
+  fontSize?: number;
   draft: boolean;
 };
 
@@ -52,6 +65,8 @@ export type AnnotationDraft = {
   inkLists: PdfInkPath[];
   contents: string;
   color: string;
+  /** Point size for free-text boxes. */
+  fontSize?: number;
 };
 
 /** An annotation after its source page has been mapped into the page plan. */
@@ -139,6 +154,7 @@ type AnnotationData = {
   contentsObj?: { str?: string };
   titleObj?: { str?: string };
   color?: ArrayLike<number> | null;
+  defaultAppearanceData?: { fontSize?: number };
 };
 
 function rectFromPdf(rect: number[] | undefined): PdfRect | null {
@@ -298,6 +314,9 @@ export async function readPageAnnotations(
           : isText
             ? TEXT_COLOR
             : cssColor(data.color, isInk ? INK_COLOR : MARKUP_COLORS[kind]),
+        fontSize: isText
+          ? normalizeTextFontSize(data.defaultAppearanceData?.fontSize)
+          : TEXT_FONT_SIZE,
         draft: false,
       });
     }
@@ -395,6 +414,7 @@ export function createTextDraft(
   viewport: PageViewport,
   start: { x: number; y: number },
   end: { x: number; y: number },
+  fontSize = TEXT_FONT_SIZE,
 ): AnnotationDraft {
   const topLeft = viewport.convertToPdfPoint(
     Math.min(start.x, end.x),
@@ -434,6 +454,7 @@ export function createTextDraft(
     inkLists: [],
     contents: '',
     color: TEXT_COLOR,
+    fontSize: normalizeTextFontSize(fontSize),
   };
 }
 

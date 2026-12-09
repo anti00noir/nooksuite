@@ -61,10 +61,11 @@ fallback used by NookBin.
      notes, text markup, ink, and text boxes; the Note tool places a comment, the
      Highlight, Underline, Strikeout, and Squiggly tools mark a dragged area, the
      Draw tool records freehand strokes, the Text box tool places a resizable
-     box whose text is typed in the panel, saved note text and annotation
-     comments can be edited, annotations can be dragged to move them, text
-     markup and text boxes can be resized from their corner handles, and saved
-     annotations can be deleted. The Edit text panel changes an existing line
+     box whose text is typed in the panel and whose size can be set from 6 to
+     72 pt (12 pt by default), saved note text and annotation comments can be
+     edited, annotations can be dragged to move them, text markup and text boxes
+     can be resized from their corner handles, and saved annotations can be
+     deleted. The Edit text panel changes an existing line
      in place: click the line, type the replacement, and the save covers the old
      text and redraws the new line at the same position and size. There is no
      reflow. Save rewrites the PDF; Export writes the edited
@@ -127,9 +128,10 @@ edits afterwards. XFA forms and signature fields are not supported yet. Saved
 note text and annotation comments can be edited and any saved annotation
 deleted before saving; annotations can be dragged to move, text markup and text
 boxes can be resized from their corners, but note geometry cannot be resized and
-annotations cannot be rotated. Text boxes are drawn with Helvetica at a fixed
-12 pt size, so characters outside its WinAnsi set appear as `?` in the page
-appearance while the stored comment keeps them. Replies are not created.
+annotations cannot be rotated. Text boxes are drawn with Helvetica at the size
+chosen in the panel (6–72 pt, default 12 pt), so characters outside its WinAnsi
+set appear as `?` in the page appearance while the stored comment keeps them.
+Replies are not created.
 Line text edits cover the original line with its sampled background, draw the
 replacement at the same baseline with Helvetica, and keep a hidden Stamp marker
 so reopening the PDF shows one editable line. Longer replacements shrink to the
@@ -220,13 +222,14 @@ The script also sets `NOOKEDIT_HEADLESS_LIBRARY_ROOT` and
   saves it, then rotates a page, edits a field, and adds a note in one save to
   confirm the values, rotation, and annotation all survive,
 - adds a note plus highlight, underline, strikeout (with a comment), squiggly
-  markup, an ink stroke (with a comment), and a commented text box, resizes the
-  squiggly, moves two of them, saves them, then rotates and moves the annotated
-  page in one save to confirm the annotations and rotation follow the page,
+  markup, an ink stroke (with a comment), and an 18 pt commented text box,
+  resizes the squiggly, moves two of them, saves them, then rotates and moves
+  the annotated page in one save to confirm the annotations and rotation follow
+  the page,
 - edits one saved note, one saved markup comment, one saved ink comment, and one
-  saved text box, moves the first three, resizes the highlight and text box, and
-  deletes one saved underline in a rebuilt document to confirm the changes
-  survive,
+  saved text box (resizing it and changing it to 24 pt), moves the first three,
+  resizes the highlight and text box, and deletes one saved underline in a
+  rebuilt document to confirm the changes survive,
 - edits an existing PDF text line, reloads the saved PDF to confirm the marker,
   redraw, and hidden original, edits that line again, and moves its page to
   confirm the text edit follows,
