@@ -133,7 +133,7 @@ function headerHtml(page) {
 function footerHtml() {
   return `  <footer class="site-footer">
       <p>NookSuite &copy; ${new Date().getFullYear()} &middot; <a href="${site.repo}">GitHub</a> &middot; <a href="releases.html">Releases</a> &middot; <a href="privacy.html">Privacy</a></p>
-      <p>MIT licensed &middot; Typeface: IBM Plex Mono, SIL Open Font License</p>
+      <p><a href="${site.licenseUrl}" rel="noreferrer">MIT licensed</a> &middot; Typeface: IBM Plex Mono, <a href="${site.repo}/blob/master/apps/website/site/fonts/OFL.txt" rel="noreferrer">SIL Open Font License</a></p>
     </footer>`;
 }
 
@@ -173,7 +173,7 @@ function specHtml(tool) {
     ['Version', `v${escapeHtml(tool.version)}`],
     ['Platforms', tool.platforms.map(escapeHtml).join(' &middot; ')],
     ['Requires', tool.requirements.map(escapeHtml).join(' &middot; ')],
-    ['License', site.license],
+    ['License', `<a href="${site.licenseUrl}" rel="noreferrer">${site.license}</a>`],
     [
       'Source',
       `<a href="${tool.links.source}" rel="noreferrer">${escapeHtml(tool.links.source.replace('https://github.com/', ''))}</a>`,

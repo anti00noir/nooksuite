@@ -1,0 +1,96 @@
+# Changelog
+
+Notable changes to the NookSuite tools. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and each tool follows
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+NookBin and NookEdit are released and tagged independently, as `nookbin-vX.Y.Z`
+and `nookedit-vX.Y.Z`. While a tool is in the `0.x` range, a minor bump may
+include breaking changes to the on-disk library format; those are called out
+under **Changed**.
+
+## NookBin
+
+### 0.2.0 — unreleased
+
+First public release, distributed as a zip on GitHub Releases. There is no
+Chrome Web Store listing yet, so installation is manual and the extension does
+not auto-update.
+
+#### Added
+
+- A floating panel, opened from the toolbar or with `Alt+Shift+N`, that can be
+  dragged anywhere, docked to the right edge, and remembers its position.
+- Sending a stored document into a page's file input without opening the file
+  picker, with a simulated drag-and-drop fallback for pages that expose an
+  upload area but no input.
+- A local library with search, PDF/image filtering, sorting, and multi-file
+  drops.
+- A native messaging host client. When the host is installed, NookBin reads and
+  writes the same on-disk library as NookEdit; the panel footer names the active
+  source.
+- An extension-local IndexedDB library as a fallback when the host is absent.
+- A standalone window for pages where content scripts cannot run, such as
+  `chrome://` pages, the Web Store, and the PDF viewer.
+
+#### Changed
+
+- The manifest pins a public key, so the extension ID is now fixed across
+  machines and folder locations. Installing `0.2.0` creates a new
+  `chrome-extension://` origin; extension-local records stored under the
+  previous path-derived ID are not carried over.
+- Version format moved from `0.2` to `0.2.0`.
+
+#### Known limits
+
+- Only the first file input in the top frame is targeted. Upload widgets inside
+  iframes, shadow DOM, or a canvas are handled only by the heuristic fallback.
+- Synthetic events are ignored by pages that require trusted input.
+- Injection and disk-library imports are capped at 32 MB.
+- IndexedDB fallback records do not migrate to the disk library, or back.
+- `file://` pages require the extension's file-URL permission.
+
+## NookEdit
+
+### 0.1.0 — unreleased
+
+First public alpha, targeting Windows. Builds are unsigned, so Windows may show
+a SmartScreen warning.
+
+#### Added
+
+- A local library with import, drag-and-drop, search, type filters, sorting,
+  bulk selection, rename, delete, and PDF merge.
+- NookBin interoperability: the app reopens the last library and shows documents
+  added by the extension.
+- A text editor for source-like files and Markdown preview, with encoding
+  detection for UTF-8, UTF-8 with BOM, UTF-16 LE/BE, and Windows-1252, preserved
+  line endings, and a save that refuses to replace unsupported characters.
+- PDF page operations: rotate, reorder, duplicate, and delete.
+- AcroForm field filling.
+- PDF annotations: notes, highlight, underline, strikeout, squiggly, ink, and
+  resizable free-text boxes, all of which can carry comments, be moved, be
+  edited, or be deleted after saving.
+- In-place PDF line editing, stored as a hidden marker so a re-edited line stays
+  one editable line rather than stacking visible copies.
+- Read-only DOCX, ODT, and XLSX previews in a sandboxed frame with scripts and
+  network requests blocked.
+- Image rotation and flipping on export.
+- Byte-for-byte export for files that were not modified.
+
+#### Known limits
+
+- PDF text editing is line-level; paragraph and page reflow are not offered,
+  and rotated, mirrored, and vertical text stays read-only.
+- XFA forms and signature fields are not supported.
+- DOCX, ODT, and XLSX remain read-only; export copies the original bytes.
+- Duplicated pages show their form widgets and saved annotations on the first
+  copy only.
+- Free-text boxes use Helvetica, so characters outside its WinAnsi set appear
+  as `?` in the page appearance while the stored comment keeps them.
+
+## NookSuite host
+
+The native messaging host (`dev.nooksuite.host`) is versioned with NookEdit,
+built from `tools/nookedit/host`, and documented in
+`tools/nookedit/host/README.md`.

@@ -12,6 +12,9 @@ export const site = {
   releases: `${repo}/releases`,
   issues: `${repo}/issues`,
   license: 'MIT',
+  licenseUrl: `${repo}/blob/master/LICENSE`,
+  thirdParty: `${repo}/blob/master/THIRD-PARTY-NOTICES.md`,
+  changelog: `${repo}/blob/master/CHANGELOG.md`,
   description:
     'A pair of local-first tools sharing one document library: NookBin for the files you send in the browser, and NookEdit for the edits you make before they leave your machine.',
   nav: [

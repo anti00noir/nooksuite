@@ -2,6 +2,7 @@
   "name": "@nooksuite/nookedit-desktop",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "NookEdit native document app (Tauri 2).",
   "scripts": {

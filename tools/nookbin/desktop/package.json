@@ -2,5 +2,6 @@
   "name": "@nooksuite/nookbin-desktop",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "description": "Reserved for a future native (desktop) port of NookBin."
 }
