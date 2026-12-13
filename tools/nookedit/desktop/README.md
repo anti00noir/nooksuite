@@ -351,3 +351,47 @@ npm run tauri -- icon scripts/icon.svg
 The generator also writes `icons/android/` and `icons/ios/`; those were deleted
 because this app is Windows-first. Keep the desktop PNGs, `icon.ico`, and
 `icon.icns`.
+
+## Packaging
+
+`npm run tauri build` produces a per-user NSIS installer at
+`src-tauri/target/release/bundle/nsis/NookEdit_<version>_x64-setup.exe`, plus the
+bare `target/release/nookedit.exe`. Four settings in `tauri.conf.json` are
+load-bearing:
+
+- `bundle.targets` is `["nsis"]`. No MSI/WiX output is built: the suite ships an
+  installer and an optional portable folder.
+- `bundle.windows.nsis.installMode` is `currentUser`, so setup writes `HKCU` and
+  needs no elevation. That matches the native host, whose registration is also
+  per-user.
+- `bundle.publisher` and `bundle.copyright` feed the executable's version
+  resource (`NookSuite`, `© 2026 Kabelo Rabalao`).
+- `bundle.windows.nsis` also accepts `NSIS_HOOK_POSTINSTALL` and
+  `NSIS_HOOK_POSTUNINSTALL` macros through a `.nsh` file. That is the seam for
+  installing the native host alongside the app without forking Tauri's NSIS
+  template.
+
+Builds are unsigned, so SmartScreen shows "Unknown publisher" until a
+certificate is in place. `SHA256SUMS.txt` is the integrity check until then.
+
+### Content security policy
+
+`app.security.csp` is enforced in production builds: Tauri injects it into the
+custom-protocol response and adds hashes for its own bootstrap scripts. The
+policy is deliberately narrow:
+
+| Directive | Why it is there |
+| --- | --- |
+| `script-src 'self' 'wasm-unsafe-eval'` | Vite emits module scripts from the app origin; pdf.js may compile a WebAssembly decoder, which needs `wasm-unsafe-eval` but not `unsafe-eval` |
+| `style-src 'self' 'unsafe-inline'` | CodeMirror 6 injects `<style>` elements at runtime and has no nonce path |
+| `img-src 'self' data: blob:` | Image previews use `URL.createObjectURL`; office previews inline images as `data:` |
+| `connect-src 'self' ipc: http://ipc.localhost` | Tauri 2 IPC is a fetch to a custom origin, and it is not added automatically |
+| `worker-src 'self'` | The pdf.js worker is a same-origin asset emitted by Vite |
+| `frame-src 'self'` | Previews are `srcdoc` iframes with an empty `sandbox` attribute |
+| `object-src`, `base-uri`, `form-action` | Nothing embeds plugins, rewrites the base URL, or submits forms |
+
+The policy is enforced rather than decorative: setting it to `default-src 'none'`
+makes image previews and the office fixture fail inside
+`npm run spike:headless`. Re-run that check after changing the CSP, and after
+adding any dependency that loads a new URL scheme.
+
