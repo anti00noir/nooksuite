@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="description" content="NookSuite release notes and downloads for NookBin and NookEdit, published on GitHub Releases with checksums and manual install notes." />
+  <title>Releases — NookSuite</title>
+  <!-- @meta -->
+  <link rel="stylesheet" href="css/site.css" />
+</head>
+<body>
+  <!-- @header -->
+
+  <main class="page">
+    <nav class="breadcrumbs" aria-label="Breadcrumb">
+      <a href="index.html">NookSuite</a> <span>/</span> <span>Releases</span>
+    </nav>
+
+    <section class="page-hero">
+      <p class="eyebrow">Builds and notes</p>
+      <h1>Releases</h1>
+      <p class="lede">
+        NookSuite ships through GitHub Releases. Each tool is tagged
+        separately, so NookBin and NookEdit can move at their own pace. There
+        is no Chrome Web Store listing yet; browser builds are installed
+        manually.
+      </p>
+      <div class="actions">
+        <a class="button" href="https://github.com/anti00noir/nooksuite/releases" rel="noreferrer">Open GitHub Releases</a>
+        <a class="button button-secondary" href="releases.xml">Atom feed</a>
+      </div>
+    </section>
+
+    <section aria-labelledby="current-title">
+      <h2 id="current-title" class="section-title">Current releases</h2>
+      <!-- @releases:all -->
+    </section>
+
+    <section aria-labelledby="verify-title">
+      <h2 id="verify-title" class="section-title">Verifying a download</h2>
+      <p class="section-lede">
+        Every tagged release publishes a SHA-256 checksum alongside its assets.
+        Compare it before running a build:
+      </p>
+      <pre><code># Windows PowerShell
+Get-FileHash .\nookbin-0.2.0-chrome.zip -Algorithm SHA256
+
+# macOS or Linux
+shasum -a 256 nookbin-0.2.0-chrome.zip</code></pre>
+      <div class="note">
+        NookEdit builds are unsigned. Windows SmartScreen may warn the first
+        time you run one. The source is public if you would rather build it
+        yourself.
+      </div>
+    </section>
+
+    <section aria-labelledby="process-title">
+      <h2 id="process-title" class="section-title">How a release is cut</h2>
+      <ol class="step-list">
+        <li>Build the extension or the desktop bundle from a tagged commit.</li>
+        <li>Attach the archive or installer, a checksum file, and short release notes.</li>
+        <li>Update the roster and release data in <code>apps/website/site/data/</code>.</li>
+        <li>Rebuild the site; the release list and Atom feed follow the data.</li>
+      </ol>
+      <p class="section-more"><a href="https://github.com/anti00noir/nooksuite/issues" rel="noreferrer">Report a problem &rarr;</a></p>
+    </section>
+  </main>
+
+  <!-- @footer -->
+</body>
+</html>

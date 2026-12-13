@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="description" content="NookBin keeps frequently used files in a floating panel and sends them straight to upload fields on the current page. Local-first, no accounts, and no file-picker round trip." />
+  <title>NookBin — NookSuite</title>
+  <!-- @meta -->
+  <link rel="stylesheet" href="css/site.css" />
+</head>
+<body>
+  <!-- @header -->
+
+  <main class="page">
+    <nav class="breadcrumbs" aria-label="Breadcrumb">
+      <a href="index.html">NookSuite</a> <span>/</span> <span>NookBin</span>
+    </nav>
+
+    <section class="page-hero">
+      <p class="eyebrow">Browser extension &middot; Chrome 114+</p>
+      <h1>NookBin</h1>
+      <p class="hero-status"><!-- @status:nookbin --> <span class="muted">v0.2.0</span></p>
+      <p class="lede">
+        Keep the documents you reuse one keystroke away. NookBin is a floating
+        panel that stores the files you send often and drops them straight into
+        a page&rsquo;s upload field &mdash; no file-picker round trip.
+      </p>
+      <div class="actions">
+        <a class="button" href="#install">Get NookBin</a>
+        <a class="button button-secondary" href="https://github.com/anti00noir/nooksuite/tree/master/tools/nookbin/extension" rel="noreferrer">Browse source</a>
+      </div>
+    </section>
+
+    <section id="install" aria-labelledby="install-title">
+      <h2 id="install-title" class="section-title">Install</h2>
+      <!-- @install:nookbin -->
+    </section>
+
+    <section id="features" aria-labelledby="features-title">
+      <h2 id="features-title" class="section-title">What it does</h2>
+      <!-- @features:nookbin -->
+    </section>
+
+    <section id="how-it-works" aria-labelledby="how-title">
+      <h2 id="how-title" class="section-title">How it works</h2>
+      <div class="prose">
+        <h3>The panel is part of the page</h3>
+        <p>
+          Clicking the toolbar icon or pressing <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>
+          asks the content script to create a panel host in the active tab. The
+          panel is an iframe inside a shadow root, rendered in the browser&rsquo;s
+          top layer. That is why it stays visible above fullscreen content and
+          keeps its last position between openings.
+        </p>
+
+        <h3>The upload handoff</h3>
+        <p>
+          The content script finds a file input, attaches the selected document,
+          and fires the events an upload widget normally listens for. If no
+          input exists, it simulates a drag-and-drop on an element that looks
+          like an upload area.
+        </p>
+
+        <h3>One storage model, two backends</h3>
+        <p>
+          NookBin asks for the native library first. When the host is installed,
+          it reads and writes the same on-disk records as NookEdit. Otherwise it
+          falls back to the extension&rsquo;s IndexedDB and the footer names the
+          active source. Records and bytes are kept in separate stores, so
+          listing a library never reads file contents.
+        </p>
+
+        <h3>Restricted pages still work</h3>
+        <p>
+          Chrome does not allow content scripts on pages such as
+          <code>chrome://</code>, the Chrome Web Store, or the PDF viewer. There
+          NookBin opens a movable standalone window instead of giving up.
+        </p>
+      </div>
+    </section>
+
+    <section id="permissions" aria-labelledby="permissions-title">
+      <h2 id="permissions-title" class="section-title">Permissions</h2>
+      <p class="section-lede">
+        A browser extension is only as trustworthy as the access it asks for.
+        These are the permissions NookBin declares, and what each one is used
+        for.
+      </p>
+      <!-- @permissions:nookbin -->
+    </section>
+
+    <section id="limits" aria-labelledby="limits-title">
+      <h2 id="limits-title" class="section-title">Known limits</h2>
+      <!-- @limits:nookbin -->
+    </section>
+
+    <section id="specs" aria-labelledby="specs-title">
+      <h2 id="specs-title" class="section-title">Specification</h2>
+      <!-- @spec:nookbin -->
+    </section>
+
+    <section id="releases" aria-labelledby="releases-title">
+      <h2 id="releases-title" class="section-title">Releases</h2>
+      <!-- @releases:tool:nookbin -->
+      <p class="section-more"><a href="releases.html">All NookSuite releases &rarr;</a></p>
+    </section>
+
+    <section id="docs" aria-labelledby="docs-title">
+      <h2 id="docs-title" class="section-title">Docs and source</h2>
+      <ul class="link-list">
+        <li><a href="https://github.com/anti00noir/nooksuite/tree/master/tools/nookbin" rel="noreferrer">NookBin source tree</a></li>
+        <li><a href="https://github.com/anti00noir/nooksuite/blob/master/docs/library-format.md" rel="noreferrer">Shared library format</a></li>
+        <li><a href="https://github.com/anti00noir/nooksuite/blob/master/docs/architecture.md" rel="noreferrer">NookSuite architecture notes</a></li>
+        <li><a href="https://github.com/anti00noir/nooksuite/issues" rel="noreferrer">Issues and feedback</a></li>
+      </ul>
+    </section>
+  </main>
+
+  <!-- @footer -->
+</body>
+</html>

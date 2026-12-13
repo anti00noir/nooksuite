@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="description" content="NookEdit is a local-first desktop library for text, Markdown, PDF, images, and office previews, with page operations, annotations, and in-place PDF line edits." />
+  <title>NookEdit — NookSuite</title>
+  <!-- @meta -->
+  <link rel="stylesheet" href="css/site.css" />
+</head>
+<body>
+  <!-- @header -->
+
+  <main class="page">
+    <nav class="breadcrumbs" aria-label="Breadcrumb">
+      <a href="index.html">NookSuite</a> <span>/</span> <span>NookEdit</span>
+    </nav>
+
+    <section class="page-hero">
+      <p class="eyebrow">Desktop editor &middot; Windows alpha</p>
+      <h1>NookEdit</h1>
+      <p class="hero-status"><!-- @status:nookedit --> <span class="muted">v0.1.0</span></p>
+      <p class="lede">
+        A local-first document library for the files you reuse. Open text,
+        Markdown, PDF, images, and office documents from one folder; make the
+        edit you need; export a copy. Nothing is uploaded, and the original is
+        never overwritten unless you save it.
+      </p>
+      <div class="actions">
+        <a class="button" href="#install">Get NookEdit</a>
+        <a class="button button-secondary" href="https://github.com/anti00noir/nooksuite/tree/master/tools/nookedit/desktop" rel="noreferrer">Browse source</a>
+      </div>
+    </section>
+
+    <section id="install" aria-labelledby="install-title">
+      <h2 id="install-title" class="section-title">Install</h2>
+      <!-- @install:nookedit -->
+    </section>
+
+    <section id="features" aria-labelledby="features-title">
+      <h2 id="features-title" class="section-title">What it does</h2>
+      <!-- @features:nookedit -->
+    </section>
+
+    <section id="under-the-hood" aria-labelledby="under-title">
+      <h2 id="under-title" class="section-title">Under the hood</h2>
+      <details class="details">
+        <summary>One shared library, owned by native code</summary>
+        <p>
+          The library root is a normal folder &mdash; <code>Documents\NookSuite</code>
+          by default &mdash; with a <code>.nooksuite/library.json</code> index and
+          one folder per document. NookEdit writes through a temp-then-rename so
+          a reader never sees a partial index, and the same Rust crate backs the
+          native messaging host that NookBin uses.
+        </p>
+        <p>
+          The browser extension cannot own the folder directly: the File System
+          Access permission is scoped to the document, and the panel&rsquo;s iframe
+          cannot request it. That is why the suite uses a native host instead of
+          a folder picker in the browser.
+        </p>
+      </details>
+
+      <details class="details">
+        <summary>How a PDF save works</summary>
+        <p>
+          An unchanged page plan saves through pdf.js as an incremental update,
+          which keeps every catalog entry intact. A changed plan bakes pending
+          form values, rebuilds the page tree with <code>extractPages()</code>,
+          then uses pdf-lib to restore field parent links, apply extra page
+          rotations, and write pending annotations and text edits.
+        </p>
+        <p>
+          Line edits cover the original line with its sampled background and
+          draw the replacement at the same baseline with Helvetica. A hidden
+          Stamp annotation stores the geometry and original text, so reopening
+          the PDF shows one editable line instead of a stack of painted copies.
+        </p>
+      </details>
+
+      <details class="details">
+        <summary>Text fidelity and crash recovery</summary>
+        <p>
+          The editor detects UTF-8, UTF-8 with BOM, UTF-16 LE/BE, and
+          Windows-1252, preserves the file&rsquo;s line endings and final newline,
+          and refuses a lossy save instead of writing replacement bytes. If the
+          app closes with unsaved changes, the buffer is written to a draft in
+          the app config directory and offered on the next launch.
+        </p>
+      </details>
+
+      <details class="details">
+        <summary>Testing the real app</summary>
+        <p>
+          The headless harness launches the built Tauri window, drives the same
+          commands the UI uses, and checks page operations, form values,
+          annotations, text edits, encoding round trips, office previews, and
+          sandbox behavior. It also benchmarks a 100-page PDF; the Phase 0
+          headless run measured 87 ms for the first page and about 17.5 ms per
+          page (57 pages per second) on this machine. Those numbers are a
+          fixture result, not a universal claim.
+        </p>
+      </details>
+    </section>
+
+    <section id="limits" aria-labelledby="limits-title">
+      <h2 id="limits-title" class="section-title">Known limits</h2>
+      <!-- @limits:nookedit -->
+      <p class="section-more"><a href="https://github.com/anti00noir/nooksuite/blob/master/docs/deferred-work.md" rel="noreferrer">Full deferred-work list &rarr;</a></p>
+    </section>
+
+    <section id="specs" aria-labelledby="specs-title">
+      <h2 id="specs-title" class="section-title">Specification</h2>
+      <!-- @spec:nookedit -->
+    </section>
+
+    <section id="releases" aria-labelledby="releases-title">
+      <h2 id="releases-title" class="section-title">Releases</h2>
+      <!-- @releases:tool:nookedit -->
+      <p class="section-more"><a href="releases.html">All NookSuite releases &rarr;</a></p>
+    </section>
+
+    <section id="docs" aria-labelledby="docs-title">
+      <h2 id="docs-title" class="section-title">Docs and source</h2>
+      <ul class="link-list">
+        <li><a href="https://github.com/anti00noir/nooksuite/blob/master/tools/nookedit/desktop/README.md" rel="noreferrer">Desktop README: features, shortcuts, build</a></li>
+        <li><a href="https://github.com/anti00noir/nooksuite/blob/master/docs/architecture.md" rel="noreferrer">Architecture notes</a></li>
+        <li><a href="https://github.com/anti00noir/nooksuite/blob/master/docs/library-format.md" rel="noreferrer">Library format v1</a></li>
+        <li><a href="https://github.com/anti00noir/nooksuite/blob/master/docs/deferred-work.md" rel="noreferrer">Deferred work and known limits</a></li>
+        <li><a href="https://github.com/anti00noir/nooksuite/issues" rel="noreferrer">Issues and feedback</a></li>
+      </ul>
+    </section>
+  </main>
+
+  <!-- @footer -->
+</body>
+</html>

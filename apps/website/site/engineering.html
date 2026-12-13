@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="description" content="How NookBin and NookEdit share one library: the native messaging host, the Rust library format, the PDF save pipeline, text fidelity, and the headless tests." />
+  <title>Engineering notes — NookSuite</title>
+  <!-- @meta -->
+  <link rel="stylesheet" href="css/site.css" />
+</head>
+<body>
+  <!-- @header -->
+
+  <main class="page">
+    <nav class="breadcrumbs" aria-label="Breadcrumb">
+      <a href="index.html">NookSuite</a> <span>/</span> <span>Engineering</span>
+    </nav>
+
+    <section class="page-hero">
+      <p class="eyebrow">Under the suite</p>
+      <h1>One library, two front doors.</h1>
+      <p class="lede">
+        NookSuite is small on purpose, but the pieces underneath are real
+        software: a shared Rust library format, a native messaging bridge, a
+        PDF pipeline that distinguishes incremental saves from page-tree
+        rebuilds, and a headless harness that drives the built app. This page
+        is the short version of
+        <a href="https://github.com/anti00noir/nooksuite/blob/master/docs/architecture.md" rel="noreferrer">the architecture notes</a>.
+      </p>
+    </section>
+
+    <section aria-labelledby="layout-title">
+      <h2 id="layout-title" class="section-title">The library on disk</h2>
+      <p class="section-lede">
+        Records are names, bytes, and timing, not a database. Listing the
+        library is one read of the index; file contents stay next to it.
+      </p>
+      <pre><code>&lt;library&gt;/
+  .nooksuite/
+    library.json        # schemaVersion, libraryId, records
+  documents/
+    &lt;id&gt;/
+      &lt;original file&gt;</code></pre>
+      <p>
+        Every write goes through a temp-then-rename of
+        <code>library.json</code>, so a reader never observes a partial index.
+        The Rust crate <code>crates/nooksuite-library</code> owns the format and
+        is linked by both NookEdit and the native messaging host. The JavaScript
+        implementation in <code>@nooksuite/core</code> is the format spec and
+        the IndexedDB fallback used when the host is unavailable.
+      </p>
+      <p class="section-more"><a href="https://github.com/anti00noir/nooksuite/blob/master/docs/library-format.md" rel="noreferrer">Library format v1 &rarr;</a></p>
+    </section>
+
+    <section aria-labelledby="native-title">
+      <h2 id="native-title" class="section-title">Why the browser needs a native host</h2>
+      <p>
+        Phase 0 tested whether the extension could own the library folder with
+        the File System Access API. It cannot: directory permission is scoped to
+        the document, a reload drops it back to <code>prompt</code>, and the
+        panel&rsquo;s iframe cannot request permission at all. The suite therefore
+        keeps file I/O in native code.
+      </p>
+      <ul class="bullet-list">
+        <li>The host process owns the library: it creates <code>.nooksuite/</code>, allocates document ids, performs atomic writes, and streams bytes.</li>
+        <li>NookBin asks the background service worker, which talks to the host over native messaging; the panel itself never performs file I/O.</li>
+        <li>If the host is not installed, NookBin falls back to IndexedDB and labels the active source in the panel footer.</li>
+      </ul>
+      <p class="section-more"><a href="https://github.com/anti00noir/nooksuite/blob/master/docs/spikes/p0/README.md" rel="noreferrer">Phase 0 evidence and harness &rarr;</a></p>
+    </section>
+
+    <section aria-labelledby="pdf-title">
+      <h2 id="pdf-title" class="section-title">The PDF pipeline</h2>
+      <div class="prose">
+        <h3>Two save paths</h3>
+        <p>
+          If the page plan has not changed, NookEdit saves through pdf.js as an
+          incremental update, preserving catalog entries. If pages were rotated,
+          reordered, duplicated, or deleted, it bakes pending form values,
+          rebuilds the page tree with <code>extractPages()</code>, and then uses
+          pdf-lib to restore field parent links, apply extra rotations, and
+          write pending annotations and text edits.
+        </p>
+
+        <h3>Annotations are found by shape</h3>
+        <p>
+          pdf.js annotation ids are not stable across a save. The save pass
+          therefore matches the PDF dictionary by subtype and geometry, using
+          the original contents and title first and geometry alone as a
+          fallback, then rewrites <code>Rect</code>, <code>QuadPoints</code>,
+          <code>InkList</code>, and the free-text appearance for moves and
+          resizes.
+        </p>
+
+        <h3>Line edits leave one editable line</h3>
+        <p>
+          Saving draws a rectangle filled with the line&rsquo;s sampled background
+          over the original text, draws the replacement at the same baseline
+          with Helvetica, and appends a hidden Stamp annotation whose
+          <code>/Contents</code> records the geometry and original text. On
+          reopen, that marker hides the covered source line and rebuilds one
+          editable replacement. There is no paragraph or page reflow.
+        </p>
+      </div>
+    </section>
+
+    <section aria-labelledby="text-title">
+      <h2 id="text-title" class="section-title">Text fidelity</h2>
+      <p>
+        Text and Markdown detect UTF-8, UTF-8 with BOM, UTF-16 LE/BE, and
+        Windows-1252; the buffer keeps the file&rsquo;s LF/CRLF/CR endings and final
+        newline. A character the target encoding cannot represent blocks the
+        save instead of silently becoming a replacement character. Mixed
+        endings and a missing final newline are reported in the status bar.
+      </p>
+      <p>
+        Unsaved buffers are written to
+        <code>&lt;app config&gt;/drafts/&lt;libraryId&gt;/&lt;documentId&gt;.json</code>
+        before a close prompt, outside the library, so a crash cannot leave
+        partial files beside a record. The next launch offers restore or
+        discard, and warns if the file changed on disk after the draft was
+        captured.
+      </p>
+    </section>
+
+    <section aria-labelledby="testing-title">
+      <h2 id="testing-title" class="section-title">Testing and measured results</h2>
+      <p>
+        The headless run launches a real WebView2 window, reads a report path
+        from the environment, and exits after exercising the same commands the
+        UI uses: import and export, library records, encoding round trips,
+        drafts, PDF page operations, forms, annotations, text edits, office
+        previews, and the HTML sandbox.
+      </p>
+      <div class="table-wrap">
+        <table class="data-table">
+          <caption class="visually-hidden">Last headless PDF fixture result</caption>
+          <thead>
+            <tr><th scope="col">Measurement</th><th scope="col">Result</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Environment</th><td>WebView2 157, headless</td></tr>
+            <tr><th scope="row">Fixture</th><td>100-page PDF</td></tr>
+            <tr><th scope="row">First page</th><td>87 ms</td></tr>
+            <tr><th scope="row">Total render</th><td>1.75 s</td></tr>
+            <tr><th scope="row">Per page</th><td>17.5 ms</td></tr>
+            <tr><th scope="row">Throughput</th><td>57 pages/s</td></tr>
+            <tr><th scope="row">JS heap</th><td>7.4 MB</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted">
+        Phase 0 spike on the development machine while checking the PDF viewer
+        (WebView2 157, headless, 100-page fixture). Use it to compare changes
+        over time, not as a hardware-independent benchmark. The viewer
+        virtualizes, so normal use renders only the visible pages.
+      </p>
+      <p class="section-more"><a href="https://github.com/anti00noir/nooksuite/blob/master/tools/nookedit/desktop/README.md" rel="noreferrer">How to run the checks &rarr;</a></p>
+    </section>
+
+    <section aria-labelledby="docs-title">
+      <h2 id="docs-title" class="section-title">Read further</h2>
+      <ul class="link-list">
+        <li><a href="https://github.com/anti00noir/nooksuite/blob/master/docs/architecture.md" rel="noreferrer">Architecture</a> &mdash; components, storage, PDF, text, and packaging.</li>
+        <li><a href="https://github.com/anti00noir/nooksuite/blob/master/docs/library-format.md" rel="noreferrer">Library format v1</a> &mdash; the contract between the app and the extension.</li>
+        <li><a href="https://github.com/anti00noir/nooksuite/blob/master/docs/deferred-work.md" rel="noreferrer">Deferred work</a> &mdash; what is intentionally not built yet.</li>
+        <li><a href="https://github.com/anti00noir/nooksuite/blob/master/docs/spikes/p0/README.md" rel="noreferrer">Phase 0 findings</a> &mdash; why the suite uses a native host.</li>
+      </ul>
+    </section>
+  </main>
+
+  <!-- @footer -->
+</body>
+</html>

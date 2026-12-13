@@ -4,32 +4,67 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark" />
-  <meta name="description" content="NookSuite — small, local-first browser tools. Files and notes that stay on your machine." />
-  <title>NookSuite</title>
+  <meta name="description" content="NookSuite is a pair of local-first tools sharing one document library: NookBin for the files you send in the browser, and NookEdit for the edits you make before they leave your machine." />
+  <title>NookSuite — local-first tools for the files you reuse</title>
+  <!-- @meta -->
   <link rel="stylesheet" href="css/site.css" />
 </head>
 <body>
-  <main class="page">
-    <header class="site-header">
-      <span class="wordmark">NookSuite</span>
-      <!-- Point this at the repository once it is published. -->
-      <a class="header-link" href="#">GitHub</a>
-    </header>
+  <!-- @header -->
 
+  <main class="page">
     <section class="hero">
+      <p class="eyebrow">Local-first tools for files you reuse</p>
       <h1 class="hero-title">Small tools that stay out of your way.</h1>
       <p class="hero-sub">
-        NookSuite is a set of local-first browser tools. Your files and notes
-        stay on your own machine, permissions stay minimal, and nothing phones
-        home. Extensions today; native apps tomorrow.
+        NookSuite is two local-first tools that share one document library:
+        NookBin for the files you send in the browser, and NookEdit for the
+        edits you make before they leave your machine. No accounts, no cloud,
+        no telemetry.
       </p>
+      <div class="actions">
+        <a class="button" href="nookedit.html">Meet NookEdit</a>
+        <a class="button button-secondary" href="nookbin.html">Meet NookBin</a>
+      </div>
+
+      <div class="status-strip" aria-label="Current status">
+        <!-- @status-line:nookbin -->
+        <!-- @status-line:nookedit -->
+      </div>
     </section>
 
     <section class="tools" aria-labelledby="tools-title">
       <h2 id="tools-title" class="section-title">The tools</h2>
       <div class="tool-grid">
-        <!-- tool-cards -->
+        <!-- @tool-cards -->
       </div>
+    </section>
+
+    <section aria-labelledby="library-title">
+      <h2 id="library-title" class="section-title">One library, two front doors</h2>
+      <p class="section-lede">
+        Both tools read and write the same on-disk library —
+        <code>Documents\NookSuite</code> by default. NookEdit owns the folder;
+        a native messaging host gives NookBin the same access, so a file
+        imported in one tool is available in the other.
+      </p>
+      <ol class="flow">
+        <li><strong>NookBin</strong> <span>floating browser panel</span></li>
+        <li><strong>Native host</strong> <span>local messaging bridge</span></li>
+        <li><strong>Shared library</strong> <span>library.json + documents/</span></li>
+        <li><strong>NookEdit</strong> <span>desktop editor</span></li>
+      </ol>
+      <p class="section-more"><a href="engineering.html">How the pieces fit together &rarr;</a></p>
+    </section>
+
+    <section aria-labelledby="new-title">
+      <h2 id="new-title" class="section-title">What&rsquo;s new</h2>
+      <p class="section-lede">
+        Public builds will be published on GitHub Releases. These are the first
+        tagged releases being prepared for each tool.
+      </p>
+      <!-- @releases:recent -->
+      <p class="section-more"><a href="releases.html">All releases &rarr;</a></p>
     </section>
 
     <section class="principles" aria-labelledby="principles-title">
@@ -37,44 +72,30 @@
       <ul class="principle-list">
         <li>
           <span class="principle-name">Local-first</span>
-          <span class="principle-copy">Your files stay on your machine. Nothing is uploaded anywhere.</span>
+          <span class="principle-copy">Project files live in your library folder, and drafts and settings live in the app config directory. There is no cloud account and no upload step.</span>
         </li>
         <li>
           <span class="principle-name">No accounts</span>
-          <span class="principle-copy">Install and use. No sign-ups, no sync walls.</span>
+          <span class="principle-copy">Nothing to sign into. The tools open a folder and work, and every format can be exported as a copy.</span>
         </li>
         <li>
           <span class="principle-name">No telemetry</span>
-          <span class="principle-copy">The tools do not collect, report, or phone home.</span>
+          <span class="principle-copy">No analytics, crash reporting, or background network calls. This site ships no JavaScript and loads no third-party resources.</span>
         </li>
         <li>
           <span class="principle-name">Minimal permissions</span>
-          <span class="principle-copy">Each tool asks for only what its feature needs.</span>
+          <span class="principle-copy">NookBin asks for what a browser extension needs to reach an upload field. NookEdit runs as a desktop app and reads only the library you choose.</span>
         </li>
       </ul>
     </section>
 
-    <section class="roadmap" aria-labelledby="roadmap-title">
-      <h2 id="roadmap-title" class="section-title">Roadmap</h2>
-      <ol class="roadmap-list">
-        <li>
-          <span class="phase">Now</span>
-          <span class="phase-copy">NookBin &mdash; a floating file panel for Chrome.</span>
-        </li>
-        <li>
-          <span class="phase">Next</span>
-          <span class="phase-copy">Harden NookBin, and shape NookEdit and NookNotes.</span>
-        </li>
-        <li>
-          <span class="phase">Later</span>
-          <span class="phase-copy">Native ports of each tool, sharing one core.</span>
-        </li>
-      </ol>
+    <section aria-labelledby="stack-title">
+      <h2 id="stack-title" class="section-title">Built with</h2>
+      <!-- @stack -->
+      <p class="section-more"><a href="engineering.html">Read the engineering notes &rarr;</a></p>
     </section>
   </main>
 
-  <footer class="site-footer">
-    <p>NookSuite &copy; 2026 &middot; Typeface: IBM Plex Mono, SIL Open Font License</p>
-  </footer>
+  <!-- @footer -->
 </body>
 </html>

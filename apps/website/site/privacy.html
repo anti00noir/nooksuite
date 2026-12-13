@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="description" content="What NookSuite stores, where it stores it, and why the tools make no network calls. Permissions, local data locations, and the security model." />
+  <title>Privacy and local data — NookSuite</title>
+  <!-- @meta -->
+  <link rel="stylesheet" href="css/site.css" />
+</head>
+<body>
+  <!-- @header -->
+
+  <main class="page">
+    <nav class="breadcrumbs" aria-label="Breadcrumb">
+      <a href="index.html">NookSuite</a> <span>/</span> <span>Privacy</span>
+    </nav>
+
+    <section class="page-hero">
+      <p class="eyebrow">Local data and permissions</p>
+      <h1>Your files stay on your machine.</h1>
+      <p class="lede">
+        NookSuite has no accounts, no sync service, and no telemetry. This page
+        lists what the tools store, where it lives, and which browser
+        permissions NookBin asks for.
+      </p>
+    </section>
+
+    <section aria-labelledby="site-title">
+      <h2 id="site-title" class="section-title">This website</h2>
+      <ul class="bullet-list">
+        <li>Static HTML and CSS with no runtime JavaScript.</li>
+        <li>No analytics, advertising, cookies, or third-party requests.</li>
+        <li>Fonts are self-hosted under the SIL Open Font License.</li>
+        <li>A Content Security Policy blocks scripts and external resources.</li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="data-title">
+      <h2 id="data-title" class="section-title">What the tools store</h2>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr><th scope="col">Data</th><th scope="col">Where it lives</th><th scope="col">Leaves the machine?</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Library files and index</th><td><code>Documents\NookSuite</code> by default (user-configurable)</td><td>No</td></tr>
+            <tr><th scope="row">Extension fallback records</th><td>NookBin&rsquo;s extension-origin IndexedDB</td><td>No</td></tr>
+            <tr><th scope="row">Panel position</th><td><code>chrome.storage.local</code></td><td>No</td></tr>
+            <tr><th scope="row">App settings and theme</th><td><code>settings.json</code> in the app config directory</td><td>No</td></tr>
+            <tr><th scope="row">Crash-recovery drafts</th><td><code>drafts/&lt;libraryId&gt;/&lt;documentId&gt;.json</code> in the app config directory</td><td>No</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted">
+        The library folder is yours. You can back it up, move it, inspect it in
+        Explorer, or delete it without talking to a service.
+      </p>
+    </section>
+
+    <section aria-labelledby="network-title">
+      <h2 id="network-title" class="section-title">Network calls</h2>
+      <p>
+        The tools make no background network requests. The native host is a
+        local messaging process, not a server. HTML previews run in a sandboxed
+        iframe with a policy that blocks remote assets, and office previews use
+        the same sandbox. A document cannot phone home through the preview.
+      </p>
+      <p class="muted">
+        Downloading a release from GitHub is a normal browser or GitHub action,
+        not something the apps do on their own.
+      </p>
+    </section>
+
+    <section id="permissions" aria-labelledby="permissions-title">
+      <h2 id="permissions-title" class="section-title">NookBin permissions</h2>
+      <p class="section-lede">
+        The extension declares these permissions in its manifest. Each one has
+        a narrow job.
+      </p>
+      <!-- @permissions:nookbin -->
+    </section>
+
+    <section aria-labelledby="security-title">
+      <h2 id="security-title" class="section-title">Security measures</h2>
+      <ul class="bullet-list">
+        <li>Library writes use temp-then-rename so the index is never partially written.</li>
+        <li>HTML, DOCX, ODT, and XLSX previews run with scripts, forms, popups, and same-origin access disabled.</li>
+        <li>Lossy text saves are refused rather than writing replacement bytes.</li>
+        <li>Release downloads include SHA-256 checksums; NookEdit builds are currently unsigned and labeled as such.</li>
+        <li>The website is static and served with restrictive headers; there is no client-side script to compromise.</li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="contact-title">
+      <h2 id="contact-title" class="section-title">Questions</h2>
+      <p>
+        Open an issue on
+        <a href="https://github.com/anti00noir/nooksuite/issues" rel="noreferrer">GitHub</a>
+        if something here is unclear or a claim needs evidence.
+      </p>
+    </section>
+  </main>
+
+  <!-- @footer -->
+</body>
+</html>
