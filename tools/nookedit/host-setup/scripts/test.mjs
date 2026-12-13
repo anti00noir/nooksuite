@@ -6,6 +6,7 @@
 // the ping handshake fails here instead of on a user's machine.
 
 import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -74,6 +75,18 @@ try {
 
   check('the host binary was written', fs.existsSync(host));
   check('the manifest was written', fs.existsSync(manifestPath));
+
+  if (fs.existsSync(host)) {
+    // Embedding a stale binary is the failure mode that would be hardest to
+    // notice: everything installs, and only Chrome's side misbehaves.
+    const built = path.join(hostDir, 'target', 'debug', 'nooksuite-host.exe');
+    const digest = (file) =>
+      crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+    check(
+      'the embedded host is the build that was just made',
+      fs.existsSync(built) && digest(host) === digest(built),
+    );
+  }
 
   if (fs.existsSync(manifestPath)) {
     const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
