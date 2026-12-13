@@ -1,0 +1,11 @@
+{
+  "name": "@nooksuite/host-setup",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "description": "Installer for the NookSuite native messaging host.",
+  "scripts": {
+    "build:setup": "node scripts/build.mjs",
+    "test:setup": "node scripts/test.mjs"
+  }
+}

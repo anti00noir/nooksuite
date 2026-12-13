@@ -102,7 +102,8 @@ nooksuite/
     │       └── dist/                 # Build output (Chrome loads this)
     └── nookedit/                     # Native document editor (Tauri 2 + React)
         ├── desktop/                  # Library, text/Markdown editor, PDF viewer
-        └── host/                     # Native messaging host + installer
+        ├── host/                     # Native messaging host for NookBin
+        └── host-setup/               # Installs the host and registers browsers
 ```
 
 ## Development
@@ -125,6 +126,12 @@ npm run build:host --workspace @nooksuite/host
 npm run host:check --workspace @nooksuite/host     # end-to-end protocol check
 npm run host:install --workspace @nooksuite/host   # Chrome + Edge registration
 ```
+
+`npm run build:setup --workspace @nooksuite/host-setup` builds the single-file
+installer that embeds the host, writes the same registrations, and verifies the
+result. That is what releases ship; the Node script above stays as development
+tooling. See
+[`tools/nookedit/host-setup/README.md`](tools/nookedit/host-setup/README.md).
 
 The extension ID is pinned by the `key` field in
 `tools/nookbin/extension/src/manifest.json`, so it is identical on every machine

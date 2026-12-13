@@ -64,27 +64,25 @@ root.
 
 ## Installing
 
-The host manifest lists the extension ids allowed to connect, so load the
-extension first:
+For a release, use the setup program in
+[`../host-setup`](../host-setup). It embeds this binary, writes the manifest,
+registers Chrome and Edge under `HKCU`, and verifies the result with a `ping`.
+
+From a checkout, the Node script does the same two steps:
 
 1. `npm run build` (repo root) and load `tools/nookbin/extension/dist` in
    `chrome://extensions`.
 2. `npm run host:install --workspace @nooksuite/host`.
 
-The installer builds the release binary, copies it to
+The script builds the release binary, copies it to
 `%LOCALAPPDATA%\NookSuite\host\`, writes `dev.nooksuite.host.json` next to it,
 and points the Chrome and Edge native messaging registry keys at that manifest.
 
-It finds the extension id in the browsers' `Preferences` files by matching the
-loaded path. If detection fails, pass the id shown on `chrome://extensions`:
-
-```bash
-npm run host:install --workspace @nooksuite/host -- --id=<extension id>
-```
-
-Because the id is derived from the unpacked folder's path, it changes if the
-extension is moved. Re-run the installer after moving it. A packaged release
-would pin the id with a `key` in the manifest instead.
+The extension id comes from the `key` pinned in NookBin's manifest, so the
+registration does not depend on where the extension folder lives and the
+extension does not have to be loaded first. If the manifest has no key, the
+script falls back to reading the id from the browsers' `Preferences` files, and
+`--id=<id>` overrides both.
 
 No browser restart is needed: Chrome reads the registration when the extension
 connects. Reopen the NookBin panel.

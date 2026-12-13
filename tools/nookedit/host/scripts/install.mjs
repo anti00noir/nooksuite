@@ -13,10 +13,11 @@
 //   node scripts/install.mjs --uninstall
 //
 // Load the extension from tools/nookbin/extension/dist before running this, so
-// the id can be detected. Chrome derives an unpacked extension's id from its
-// path, so the registration has to name that exact id.
+// the id can be detected. NookBin pins its id with a manifest `key`, so the
+// script reads that instead of walking browser profiles whenever it can.
 
 import { execFileSync, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -24,7 +25,8 @@ import { fileURLToPath } from 'node:url';
 
 const HOST_NAME = 'dev.nooksuite.host';
 const hostDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const distDir = path.join(hostDir, '..', '..', 'nookbin', 'extension', 'dist');
+const extensionDir = path.join(hostDir, '..', '..', 'nookbin', 'extension');
+const distDir = path.join(extensionDir, 'dist');
 
 const BROWSERS = {
   chrome: {
@@ -98,6 +100,32 @@ function installDir() {
 
 function normalizePath(value) {
   return value.replaceAll('/', '\\').replace(/\\+$/, '').toLowerCase();
+}
+
+/**
+ * The id Chrome assigns from the manifest's `key`, if it is present.
+ *
+ * Same derivation as Chrome: SHA-256 over the DER public key, first 16 bytes,
+ * each hex nibble mapped onto a-p. Keeping this here means the registration is
+ * independent of where the extension folder lives.
+ */
+function pinnedExtensionId() {
+  const file = path.join(extensionDir, 'src', 'manifest.json');
+
+  try {
+    const manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (typeof manifest.key !== 'string' || manifest.key.length === 0) return null;
+
+    const digest = crypto
+      .createHash('sha256')
+      .update(Buffer.from(manifest.key, 'base64'))
+      .digest('hex');
+    return [...digest.slice(0, 32)]
+      .map((nibble) => String.fromCharCode(97 + parseInt(nibble, 16)))
+      .join('');
+  } catch {
+    return null;
+  }
 }
 
 function detectExtensionIds() {
@@ -249,13 +277,14 @@ function main() {
   let ids = options.ids;
 
   if (ids.length === 0) {
-    ids = detectExtensionIds();
+    const pinned = pinnedExtensionId();
+    ids = pinned ? [pinned] : detectExtensionIds();
   }
 
   if (ids.length === 0) {
     fail(
-      'Could not find a loaded NookBin extension.\n' +
-        `Load ${distDir} in chrome://extensions (Developer mode), then run this again.\n` +
+      'Could not determine the NookBin extension id.\n' +
+        `NookBin pins its id with a "key" in ${path.join(extensionDir, 'src', 'manifest.json')}.\n` +
         'Or pass the id from chrome://extensions with --id=<extension id>.',
     );
   }

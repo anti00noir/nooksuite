@@ -53,6 +53,19 @@ other third-party runtime code; `esbuild` is a build-time dependency only.
 | serde, serde_json | 1.x | MIT OR Apache-2.0 |
 | encoding_rs | 0.8 | (MIT OR Apache-2.0) AND BSD-3-Clause |
 
+## NookSuite Helper setup
+
+The setup program embeds the host binary and adds:
+
+| Component | Version | License |
+| --- | --- | --- |
+| dirs | 6.x | MIT OR Apache-2.0 |
+| serde_json | 1.x | MIT OR Apache-2.0 |
+
+`base64` and `sha2` are build-time dependencies only: they derive the pinned
+extension ID from NookBin's manifest key, and are not part of the shipped
+executable's behaviour at runtime.
+
 ## Website
 
 The static site in `apps/website` uses no third-party runtime code. It serves
