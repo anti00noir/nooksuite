@@ -86,13 +86,14 @@ pub fn write_files(dir: &Path) -> Result<(), SetupError> {
         ))
     })?;
 
-    replace(host_path(dir).as_path(), HOST_BYTES)?;
+    // Only the executable is ever held open, and only by its own process.
+    replace(host_path(dir).as_path(), HOST_BYTES, true)?;
 
     let manifest = manifest_value(dir);
     let text = serde_json::to_string_pretty(&manifest)
         .map_err(|error| SetupError::Failed(error.to_string()))?;
     let text = format!("{text}\n");
-    replace(manifest_path(dir).as_path(), text.as_bytes())?;
+    replace(manifest_path(dir).as_path(), text.as_bytes(), false)?;
 
     Ok(())
 }
@@ -101,32 +102,196 @@ pub fn write_files(dir: &Path) -> Result<(), SetupError> {
 ///
 /// A running helper locks its executable on Windows. Writing beside it and
 /// renaming over it fails cleanly in that case, so the previous install keeps
-/// working and the error can say what to do about it.
-fn replace(path: &Path, contents: &[u8]) -> Result<(), SetupError> {
+/// working rather than being half-replaced.
+///
+/// The helper is a stateless pipe server, so when it is the thing holding the
+/// file we stop it and retry. Without that, every upgrade would ask the user to
+/// work out that a browser panel is holding a file open. Stopping it mid-import
+/// can leave an unreferenced document folder; it cannot damage an existing
+/// document, because imports are copied into a new folder before being indexed.
+fn replace(path: &Path, contents: &[u8], may_stop_helper: bool) -> Result<(), SetupError> {
     let staged = staged_name(path);
 
     fs::write(&staged, contents).map_err(|error| {
         SetupError::Failed(format!("Could not write {}: {error}", staged.display()))
     })?;
 
-    if let Err(error) = fs::rename(&staged, path) {
-        let _ = fs::remove_file(&staged);
+    let mut failure = match fs::rename(&staged, path) {
+        Ok(()) => return Ok(()),
+        Err(error) => error,
+    };
 
-        if is_lock_error(&error) {
-            return Err(SetupError::Locked(format!(
-                "Could not replace {} because the helper is running.\n\
-                 Close the NookBin panel (or quit the browser) and run setup again.",
-                path.display()
-            )));
+    // The browser can respawn the helper while a panel is open, so stopping it
+    // and renaming is retried a few times rather than assumed to win once.
+    if is_lock_error(&failure) && may_stop_helper {
+        for _ in 0..3 {
+            if !stop_running_helper(path) {
+                break;
+            }
+
+            std::thread::sleep(std::time::Duration::from_millis(120));
+
+            match fs::rename(&staged, path) {
+                Ok(()) => return Ok(()),
+                Err(error) => {
+                    let retryable = is_lock_error(&error);
+                    failure = error;
+                    if !retryable {
+                        break;
+                    }
+                }
+            }
         }
-
-        return Err(SetupError::Failed(format!(
-            "Could not install {}: {error}",
-            path.display()
-        )));
     }
 
-    Ok(())
+    // The staging file is only removed once it is certain it will not be used.
+    let _ = fs::remove_file(&staged);
+
+    if is_lock_error(&failure) {
+        Err(SetupError::Locked(format!(
+            "Could not replace {} because another program is using it.\n\
+             Close the NookBin panel, then run setup again.",
+            path.display()
+        )))
+    } else {
+        Err(SetupError::Failed(format!(
+            "Could not install {}: {failure}",
+            path.display()
+        )))
+    }
+}
+
+/// Stop the helper if it is running, so its executable can be replaced.
+///
+/// Matched by full image path, not by name: another copy of the helper (a
+/// portable install, or a test directory) must not be killed just because this
+/// one is being upgraded. Returns whether anything was stopped, which is what
+/// makes the retry worth attempting.
+///
+/// The browser can respawn the helper while the panel is open, so the caller
+/// retries with this a few times.
+fn stop_running_helper(target: &Path) -> bool {
+    let mut stopped = false;
+
+    for pid in helper_processes() {
+        let Some(image) = image_path(pid) else {
+            continue;
+        };
+
+        if same_path(&image, target) && terminate(pid) {
+            stopped = true;
+        }
+    }
+
+    stopped
+}
+
+fn same_path(left: &Path, right: &Path) -> bool {
+    let normalize = |path: &Path| {
+        std::path::absolute(path)
+            .unwrap_or_else(|_| path.to_path_buf())
+            .to_string_lossy()
+            .replace('/', "\\")
+            .to_lowercase()
+    };
+
+    normalize(left) == normalize(right)
+}
+
+/// Every process whose executable is named `nooksuite-host.exe`.
+fn helper_processes() -> Vec<u32> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+
+    let mut pids = Vec::new();
+
+    // SAFETY: the snapshot handle is checked, the entry size is set as the API
+    // requires, and every union of failure paths closes the handle.
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return pids;
+        }
+
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+
+        let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+        while more {
+            let end = entry
+                .szExeFile
+                .iter()
+                .position(|unit| *unit == 0)
+                .unwrap_or(entry.szExeFile.len());
+            let name = String::from_utf16_lossy(&entry.szExeFile[..end]);
+
+            if name.eq_ignore_ascii_case(HOST_EXE) {
+                pids.push(entry.th32ProcessID);
+            }
+
+            more = Process32NextW(snapshot, &mut entry) != 0;
+        }
+
+        CloseHandle(snapshot);
+    }
+
+    pids
+}
+
+fn image_path(pid: u32) -> Option<PathBuf> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    // SAFETY: the handle is closed on every path, and the buffer length is
+    // reported back by the API before it is read.
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if process.is_null() {
+            return None;
+        }
+
+        let mut buffer = [0u16; 32 * 1024];
+        let mut length = buffer.len() as u32;
+        let ok = QueryFullProcessImageNameW(process, 0, buffer.as_mut_ptr(), &mut length);
+        CloseHandle(process);
+
+        if ok == 0 {
+            return None;
+        }
+
+        Some(PathBuf::from(String::from_utf16_lossy(
+            &buffer[..length as usize],
+        )))
+    }
+}
+
+fn terminate(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, TerminateProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, WaitForSingleObject,
+    };
+
+    // SAFETY: the handle is closed on every path. Waiting for the process to
+    // exit before returning is what releases the lock on the executable.
+    unsafe {
+        let process = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, 0, pid);
+        if process.is_null() {
+            return false;
+        }
+
+        let killed = TerminateProcess(process, 1) != 0;
+        if killed {
+            WaitForSingleObject(process, 5_000);
+        }
+        CloseHandle(process);
+
+        killed
+    }
 }
 
 fn staged_name(path: &Path) -> PathBuf {
@@ -156,11 +321,23 @@ pub fn remove_files(dir: &Path) -> Result<(), SetupError> {
 
     match fs::remove_dir_all(dir) {
         Ok(()) => Ok(()),
-        Err(error) if is_lock_error(&error) => Err(SetupError::Locked(format!(
-            "Could not remove {} because the helper is running.\n\
-             Close the NookBin panel (or quit the browser) and run setup again.",
-            dir.display()
-        ))),
+        Err(error) if is_lock_error(&error) => {
+            // Uninstalling while a browser is connected is normal, and the
+            // helper holds nothing worth preserving, so stop it and retry.
+            if stop_running_helper(&host_path(dir)) {
+                match fs::remove_dir_all(dir) {
+                    Ok(()) => return Ok(()),
+                    Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
+                    Err(_) => {}
+                }
+            }
+
+            Err(SetupError::Locked(format!(
+                "Could not remove {} because another program is using it.\n\
+                 Close the NookBin panel, then run setup again.",
+                dir.display()
+            )))
+        }
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
         Err(error) => Err(SetupError::Failed(format!(
             "Could not remove {}: {error}",
@@ -244,8 +421,8 @@ mod tests {
         let dir = temp_dir("replace");
         let file = dir.join("value.txt");
 
-        replace(&file, b"one").unwrap();
-        replace(&file, b"two").unwrap();
+        replace(&file, b"one", false).unwrap();
+        replace(&file, b"two", false).unwrap();
 
         assert_eq!(fs::read(&file).unwrap(), b"two");
         assert_eq!(
@@ -255,6 +432,18 @@ mod tests {
         );
 
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn windows_sharing_violations_count_as_locks() {
+        for code in [5, 32, 33] {
+            let error = std::io::Error::from_raw_os_error(code);
+            assert!(is_lock_error(&error), "error {code} should be a lock");
+        }
+
+        assert!(!is_lock_error(&std::io::Error::from_raw_os_error(
+            2
+        )));
     }
 
     #[test]

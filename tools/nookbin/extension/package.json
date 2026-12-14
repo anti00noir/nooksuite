@@ -10,5 +10,8 @@
   },
   "dependencies": {
     "@nooksuite/core": "*"
+  },
+  "devDependencies": {
+    "fflate": "^0.8.3"
   }
 }

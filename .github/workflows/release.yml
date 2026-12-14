@@ -1,0 +1,132 @@
+name: release
+
+# One tag, one release. Pushing nookbin-v0.2.0 or nookedit-v0.1.0 builds that
+# tool and attaches the assets; the other tool is untouched, because the two
+# ship on their own schedules.
+on:
+  push:
+    tags:
+      - 'nookbin-v*'
+      - 'nookedit-v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  nookbin:
+    if: startsWith(github.ref_name, 'nookbin-v')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run build --workspace @nooksuite/nookbin-extension
+
+      # Fails if the pinned `key` changed, which would silently orphan every
+      # existing install because Chrome would derive a different extension id.
+      - run: node tools/nookbin/extension/scripts/extension-id.mjs
+
+      - run: node tools/nookbin/extension/scripts/package.mjs
+
+      - name: Check the tag matches the manifest
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#nookbin-v}"
+          manifest=$(node -p "require('./tools/nookbin/extension/src/manifest.json').version")
+          if [ "$version" != "$manifest" ]; then
+            echo "Tag says $version but manifest.json says $manifest." >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Release notes
+        shell: bash
+        run: node scripts/release-notes.mjs nookbin "$VERSION" > notes.md
+
+      - run: node scripts/checksums.mjs tools/nookbin/extension/release
+
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "tools/nookbin/extension/release/NookBin_${VERSION}.zip" \
+            "tools/nookbin/extension/release/SHA256SUMS.txt" \
+            --title "NookBin ${VERSION}" \
+            --notes-file notes.md
+
+  nookedit:
+    if: startsWith(github.ref_name, 'nookedit-v')
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            tools/nookedit/host
+            tools/nookedit/host-setup
+            tools/nookedit/desktop/src-tauri
+
+      - run: npm ci
+
+      # The setup executable embeds the host, and the installer bundles the
+      # setup executable, so this order is required.
+      - name: Build the helper and its setup program
+        run: npm run build:setup --workspace @nooksuite/host-setup
+
+      - name: Build the installer
+        run: npm run tauri --workspace @nooksuite/nookedit-desktop -- build
+
+      - name: Check the tag matches the app
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#nookedit-v}"
+          configured=$(node -p "require('./tools/nookedit/desktop/src-tauri/tauri.conf.json').version")
+          if [ "$version" != "$configured" ]; then
+            echo "Tag says $version but tauri.conf.json says $configured." >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Collect assets
+        shell: bash
+        run: |
+          mkdir -p release
+          cp tools/nookedit/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe release/
+          cp tools/nookedit/host-setup/target/release/nooksuite-host-setup.exe release/
+
+      - name: Release notes
+        shell: bash
+        run: node scripts/release-notes.mjs nookedit "$VERSION" > notes.md
+
+      - run: node scripts/checksums.mjs release
+
+      - name: Publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            release/*.exe \
+            release/SHA256SUMS.txt \
+            --title "NookEdit ${VERSION}" \
+            --notes-file notes.md

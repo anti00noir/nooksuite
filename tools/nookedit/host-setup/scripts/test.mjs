@@ -5,7 +5,7 @@
 // a temporary library, so a regression in file placement, the pinned origin, or
 // the ping handshake fails here instead of on a user's machine.
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -111,13 +111,53 @@ try {
     fs.existsSync(path.join(libraryDir, '.nooksuite', 'library.json')),
   );
 
-  console.log('\nRemoving it again...');
-  run(
+  // A running helper holds its own executable open. That is the normal state
+  // during an upgrade, and setup is expected to stop it rather than fail.
+  console.log('\nInstalling again while the helper is running...');
+  const running = spawn(host, [], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const exited = new Promise((resolve) => running.once('exit', resolve));
+  await new Promise((resolve) => setTimeout(resolve, 400));
+
+  check('the helper is running before the upgrade', running.exitCode === null);
+
+  const upgrade = run(
+    'upgrade over a running helper',
+    setup,
+    ['--dir', installDir, '--no-register', '--silent'],
+    { env },
+  );
+  check('the upgrade succeeded', upgrade.status === 0);
+
+  if (running.exitCode === null) {
+    running.kill();
+  }
+  await exited;
+
+  check('the installed host is still the current build', (() => {
+    const built = path.join(hostDir, 'target', 'debug', 'nooksuite-host.exe');
+    const digest = (file) =>
+      crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+    return fs.existsSync(built) && digest(host) === digest(built);
+  })());
+
+
+  console.log('\nRemoving it again, with the helper running...');
+  const beforeUninstall = spawn(host, [], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const uninstallExit = new Promise((resolve) => beforeUninstall.once('exit', resolve));
+  await new Promise((resolve) => setTimeout(resolve, 400));
+
+  const removed = run(
     'uninstall',
     setup,
     ['--uninstall', '--dir', installDir, '--no-register', '--silent'],
     { env },
   );
+  check('the uninstall succeeded', removed.status === 0);
+
+  if (beforeUninstall.exitCode === null) {
+    beforeUninstall.kill();
+  }
+  await uninstallExit;
 
   check('the install directory is gone', !fs.existsSync(installDir));
   check('the library was left alone', fs.existsSync(libraryDir));

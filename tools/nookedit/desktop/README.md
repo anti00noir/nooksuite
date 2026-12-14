@@ -354,25 +354,34 @@ because this app is Windows-first. Keep the desktop PNGs, `icon.ico`, and
 
 ## Packaging
 
+Build the helper first; the installer bundles its setup program:
+
+```bash
+npm run build:setup --workspace @nooksuite/host-setup
+npm run tauri build
+```
+
 `npm run tauri build` produces a per-user NSIS installer at
 `src-tauri/target/release/bundle/nsis/NookEdit_<version>_x64-setup.exe`, plus the
 bare `target/release/nookedit.exe`. Four settings in `tauri.conf.json` are
 load-bearing:
 
 - `bundle.targets` is `["nsis"]`. No MSI/WiX output is built: the suite ships an
-  installer and an optional portable folder.
+  installer and the standalone helper setup.
 - `bundle.windows.nsis.installMode` is `currentUser`, so setup writes `HKCU` and
   needs no elevation. That matches the native host, whose registration is also
   per-user.
 - `bundle.publisher` and `bundle.copyright` feed the executable's version
   resource (`NookSuite`, `© 2026 Kabelo Rabalao`).
-- `bundle.windows.nsis` also accepts `NSIS_HOOK_POSTINSTALL` and
-  `NSIS_HOOK_POSTUNINSTALL` macros through a `.nsh` file. That is the seam for
-  installing the native host alongside the app without forking Tauri's NSIS
-  template.
+- `bundle.resources` ships `host-setup/target/release/nooksuite-host-setup.exe`
+  as `$INSTDIR\nooksuite-host-setup.exe`, and `nsis/installer-hooks.nsh` runs it
+  with `--silent` after install and `--uninstall --silent` before removal
+  (skipped on updates). The same executable is the standalone download for
+  people who only use NookBin, so it is shipped rather than rebuilt.
 
 Builds are unsigned, so SmartScreen shows "Unknown publisher" until a
 certificate is in place. `SHA256SUMS.txt` is the integrity check until then.
+
 
 ### Content security policy
 

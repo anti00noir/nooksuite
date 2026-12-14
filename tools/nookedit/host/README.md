@@ -84,8 +84,27 @@ extension does not have to be loaded first. If the manifest has no key, the
 script falls back to reading the id from the browsers' `Preferences` files, and
 `--id=<id>` overrides both.
 
-No browser restart is needed: Chrome reads the registration when the extension
-connects. Reopen the NookBin panel.
+No browser restart is needed: the browser reads the registration when the
+extension connects. Reopen the NookBin panel.
+
+### Which browsers
+
+The registration writes the keys for Google Chrome and Microsoft Edge, which are
+the two documented targets. Chromium builds that inherit Chrome's registry path
+work without extra keys — Helium, for example, reads
+`HKCU\Software\Google\Chrome\NativeMessagingHosts` and launches the same
+manifest. A browser that uses its own path (Brave, Vivaldi) will not find the
+host until a key is added for it.
+
+`--check` reports which of the two registrations point at the installed
+manifest, so a browser that connects anyway is visible as "none registered".
+
+### Upgrades
+
+A connected helper holds its own executable open. Setup stops that one process
+(matched by full image path), waits for it to exit, and retries, which is what
+lets an upgrade run without asking anyone to close a panel. Other copies of the
+helper, in another install directory, are left alone.
 
 ## Limits and safety
 

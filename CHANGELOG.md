@@ -11,7 +11,7 @@ under **Changed**.
 
 ## NookBin
 
-### 0.2.0 — unreleased
+### 0.2.0 — 2026-12-14
 
 First public release, distributed as a zip on GitHub Releases. There is no
 Chrome Web Store listing yet, so installation is manual and the extension does
@@ -28,7 +28,8 @@ not auto-update.
   drops.
 - A native messaging host client. When the host is installed, NookBin reads and
   writes the same on-disk library as NookEdit; the panel footer names the active
-  source.
+  source. The host is a single installer that needs no terminal, bundled with
+  NookEdit or downloadable on its own.
 - An extension-local IndexedDB library as a fallback when the host is absent.
 - A standalone window for pages where content scripts cannot run, such as
   `chrome://` pages, the Web Store, and the PDF viewer.
@@ -52,12 +53,16 @@ not auto-update.
 
 ## NookEdit
 
-### 0.1.0 — unreleased
+### 0.1.0 — 2026-12-14
 
 First public alpha, targeting Windows. Builds are unsigned, so Windows may show
 a SmartScreen warning.
 
 #### Added
+
+- The installer bundles the NookSuite Helper setup program and runs it, so
+  NookBin shares this app's library without a separate download. Uninstalling
+  removes the helper and leaves the library.
 
 - A local library with import, drag-and-drop, search, type filters, sorting,
   bulk selection, rename, delete, and PDF merge.
@@ -94,3 +99,7 @@ a SmartScreen warning.
 The native messaging host (`dev.nooksuite.host`) is versioned with NookEdit,
 built from `tools/nookedit/host`, and documented in
 `tools/nookedit/host/README.md`.
+
+`nooksuite-host-setup.exe` installs it per user under `%LOCALAPPDATA%\NookSuite\host`,
+registers Chrome and Edge under `HKCU`, verifies the result with a `ping`, and
+can uninstall itself. It needs no administrator rights, no Node, and no Rust.

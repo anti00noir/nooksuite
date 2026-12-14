@@ -76,12 +76,17 @@ This replaces all of that:
   prompt is the visible sign that it cannot affect other accounts.
 - **Atomic replacement.** The binary is written to `nooksuite-host.exe.new` and
   then renamed over the destination, so a failed copy never leaves a truncated
-  executable. If the helper is running, the rename fails and setup says so
-  rather than breaking a working install.
+  executable.
+- **Upgrades do not require closing anything.** A connected helper holds its own
+  executable open, so setup stops that one process (matched by full image path,
+  not by name), waits for it to exit, and retries the rename. The browser
+  restarts it on the next request. If the file is still locked after three
+  attempts, setup reports it and leaves the previous install working.
 - **The manifest is validated.** `--check` refuses a manifest whose origin or
   binary path does not match the build it was shipped with.
 - **The library is never touched.** Importing documents is the host's job; setup
-  only installs the host.
+  only installs the host. An import interrupted by an upgrade can leave an
+  unreferenced document folder, never a damaged document.
 
 ## Building
 
@@ -94,6 +99,20 @@ npm run build:setup --workspace @nooksuite/host-setup
 That runs `cargo build --release` in `../host` and then in this directory.
 Building this crate alone fails with an explanatory message if the host is
 missing, rather than producing an installer with no helper inside it.
+
+## Shipping it
+
+`nooksuite-host-setup.exe` is bundled with NookEdit as an app resource
+(`$INSTDIR\nooksuite-host-setup.exe`) and runs from the NSIS hooks in
+`../desktop/src-tauri/nsis/installer-hooks.nsh`:
+
+| Point | Action |
+| --- | --- |
+| Post-install | `nooksuite-host-setup.exe --silent` |
+| Pre-uninstall | `nooksuite-host-setup.exe --uninstall --silent`, skipped on updates |
+
+The same file is the standalone download for people who only want NookBin, so
+the installer build has to run after `npm run build:setup`.
 
 ## Testing
 

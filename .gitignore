@@ -4,3 +4,4 @@ dist/
 **/target/
 **/public/fixtures/
 **/src-tauri/gen/schemas/
+release/
