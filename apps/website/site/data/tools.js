@@ -21,7 +21,7 @@ export const tools = [
     summary:
       'A floating panel in your browser that stores the files you send often and drops them straight into a page\u2019s upload field \u2014 no file-picker round trip.',
     status: { label: 'Released', tone: 'available' },
-    version: '0.2.0',
+    version: '0.2.1',
     releaseState: 'published',
     platforms: ['Chrome 114+', 'Shared library via NookEdit'],
     requirements: ['Chrome 114+'],
@@ -78,8 +78,8 @@ export const tools = [
     ],
     downloads: [
       {
-        label: 'Download NookBin 0.2.0 (.zip)',
-        href: `${site.repo}/releases/download/nookbin-v0.2.0/NookBin_0.2.0.zip`,
+        label: 'Download NookBin 0.2.1 (.zip)',
+        href: `${site.repo}/releases/download/nookbin-v0.2.1/NookBin_0.2.1.zip`,
       },
       {
         label: 'NookSuite Helper (.exe)',
@@ -87,11 +87,11 @@ export const tools = [
       },
       {
         label: 'Release notes',
-        href: `${site.repo}/releases/tag/nookbin-v0.2.0`,
+        href: `${site.repo}/releases/tag/nookbin-v0.2.1`,
       },
     ],
     install: {
-      label: 'First tagged release is in preparation',
+      label: 'Build from source',
       note: 'Unzip it, open chrome://extensions, turn on Developer mode, and choose Load unpacked. Chrome keeps the pinned extension ID, so updates can be loaded over the same install. Sharing NookEdit\u2019s on-disk library needs the helper; without it, NookBin stores records in the extension.',
       steps: [
         'Clone the repository and install the workspace.',
@@ -170,7 +170,7 @@ export const tools = [
       },
     ],
     install: {
-      label: 'First tagged release is in preparation',
+      label: 'Build from source',
       note: 'Per-user install, no administrator rights. It also installs the helper that connects NookBin to the same library, and uninstalling removes the helper while keeping your documents. Builds are unsigned, so Windows shows an unknown publisher until a certificate exists; compare the installer against SHA256SUMS.txt.',
       steps: [
         'Install Node 20+, Rust with Cargo, and the MSVC C++ Build Tools.',

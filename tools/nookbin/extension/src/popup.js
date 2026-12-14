@@ -397,7 +397,7 @@ async function useFile(record, button) {
 
     if (blob.size > MAX_INJECT_BYTES) {
       throw new Error(
-        `This proof of concept can only send files up to ${formatSize(MAX_INJECT_BYTES)}.`,
+        `NookBin can only send files up to ${formatSize(MAX_INJECT_BYTES)}.`,
       );
     }
 

@@ -433,7 +433,7 @@ The extension requires Chrome 114 or newer because the floating panel relies on 
 
 ### Current limitations
 
-This is a proof of concept, so the following are intentionally simple:
+A few behaviours are intentionally simple for now:
 
 - Only the **first file input in the top frame** is targeted.
 - Iframes, shadow DOM, and custom canvas-based upload widgets are not specifically handled.

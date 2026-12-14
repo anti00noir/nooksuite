@@ -11,6 +11,15 @@ under **Changed**.
 
 ## NookBin
 
+### 0.2.1 — 2026-12-14
+
+A copy fix in one error message; no behaviour changed.
+
+#### Fixed
+
+- Sending a file over 32 MB no longer says "This proof of concept", which was
+  left over from the prototype and read as if the extension were a demo.
+
 ### 0.2.0 — 2026-12-14
 
 First public release, distributed as a zip on GitHub Releases. There is no

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "NookBin",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "minimum_chrome_version": "114",
   "description": "Store documents in a floating panel and send them to file upload fields on the current page.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvKGnSpvK7CXbzdqK8NlFHadWShWWp10NhTofgbZyjPpVHahhPwaDDwBLtcqspkFGX5VSqXaZBQRchFHyQyoLxl06Hm/58fuSeQ9cjK/DOkHBoSgOMQFyc6fg6OSeFdpBcBCD72MKjk9LRQKYBXlRU2HBMan5Kb3zVHUDXGCr479xrvRsGlwikQ3AG6vBSW1LONfSrjEqE1OwocSkC7Ntcs+spDrtnRvyz4L7RGyuDpBgcz4dnwPsGSvLdzCcpdnIDaVrSXdrt889taA4XTldnC5opDxWos2uTvKu1L4CaKK8qvx2D2h9h/loF9h7C/6Hci6AOjcm+fzK7kUMbKdrswIDAQAB",
