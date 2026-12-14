@@ -20,10 +20,10 @@ export const tools = [
     tagline: 'Keep the documents you reuse one keystroke away.',
     summary:
       'A floating panel in your browser that stores the files you send often and drops them straight into a page\u2019s upload field \u2014 no file-picker round trip.',
-    status: { label: 'Source available', tone: 'available' },
+    status: { label: 'Released', tone: 'available' },
     version: '0.2.0',
-    releaseState: 'preparing',
-    platforms: ['Chrome 114+', 'Optional native host'],
+    releaseState: 'published',
+    platforms: ['Chrome 114+', 'Shared library via NookEdit'],
     requirements: ['Chrome 114+'],
     links: {
       source: site.docs.nookbinSource,
@@ -74,11 +74,25 @@ export const tools = [
       'There is no Chrome Web Store listing yet, so installs are manual and do not auto-update.',
       'Restricted pages cannot host the panel; they get the standalone window fallback.',
       'Fallback IndexedDB records do not migrate to the native library automatically.',
-      'The native host is installed separately from the extension.',
+      'Sharing NookEdit\u2019s library needs the helper, which NookEdit installs and NookBin\'s download page offers separately.',
+    ],
+    downloads: [
+      {
+        label: 'Download NookBin 0.2.0 (.zip)',
+        href: `${site.repo}/releases/download/nookbin-v0.2.0/NookBin_0.2.0.zip`,
+      },
+      {
+        label: 'NookSuite Helper (.exe)',
+        href: `${site.repo}/releases/download/nookedit-v0.1.0/nooksuite-host-setup.exe`,
+      },
+      {
+        label: 'Release notes',
+        href: `${site.repo}/releases/tag/nookbin-v0.2.0`,
+      },
     ],
     install: {
       label: 'First tagged release is in preparation',
-      note: 'The extension source is available now. Tagged builds will be attached to GitHub Releases; until then, build it from source and load it unpacked.',
+      note: 'Unzip it, open chrome://extensions, turn on Developer mode, and choose Load unpacked. Chrome keeps the pinned extension ID, so updates can be loaded over the same install. Sharing NookEdit\u2019s on-disk library needs the helper; without it, NookBin stores records in the extension.',
       steps: [
         'Clone the repository and install the workspace.',
         'Build the extension.',
@@ -90,7 +104,7 @@ export const tools = [
         'npm run build -w @nooksuite/nookbin-extension',
       ],
       buildNote:
-        'The extension works without the native host; it falls back to extension-local IndexedDB. Install NookEdit or the host separately to share the on-disk library.',
+        'The extension works without the native host; it falls back to extension-local IndexedDB. Install NookEdit, or run the helper setup, to share the on-disk library.',
     },
   },
   {
@@ -102,9 +116,9 @@ export const tools = [
       'A local-first document library for text, Markdown, PDF, images, and read-only office previews, with page operations, annotations, and in-place line edits.',
     status: { label: 'Alpha', tone: 'alpha' },
     version: '0.1.0',
-    releaseState: 'preparing',
+    releaseState: 'published',
     platforms: ['Windows'],
-    requirements: ['Windows 10/11', 'WebView2'],
+    requirements: ['Windows 10/11', 'WebView2 (installed if missing)'],
     links: {
       source: site.docs.nookeditSource,
       docs: `${site.repo}/tree/master/tools/nookedit`,
@@ -141,16 +155,35 @@ export const tools = [
       'Free-text boxes use Helvetica; characters outside its WinAnsi set appear as ? in the page appearance while the stored comment keeps them.',
       'Note geometry cannot be resized, and annotations cannot be rotated.',
     ],
+    downloads: [
+      {
+        label: 'Download NookEdit 0.1.0 (installer)',
+        href: `${site.repo}/releases/download/nookedit-v0.1.0/NookEdit_0.1.0_x64-setup.exe`,
+      },
+      {
+        label: 'NookSuite Helper (.exe)',
+        href: `${site.repo}/releases/download/nookedit-v0.1.0/nooksuite-host-setup.exe`,
+      },
+      {
+        label: 'Release notes',
+        href: `${site.repo}/releases/tag/nookedit-v0.1.0`,
+      },
+    ],
     install: {
       label: 'First tagged release is in preparation',
-      note: 'The source is available now. Tagged Windows builds will be attached to GitHub Releases; until then, build the app from source. Builds are unsigned, so Windows may show a SmartScreen warning.',
+      note: 'Per-user install, no administrator rights. It also installs the helper that connects NookBin to the same library, and uninstalling removes the helper while keeping your documents. Builds are unsigned, so Windows shows an unknown publisher until a certificate exists; compare the installer against SHA256SUMS.txt.',
       steps: [
         'Install Node 20+, Rust with Cargo, and the MSVC C++ Build Tools.',
         'Clone the repository and install the workspace.',
-        'Build the desktop app.',
+        'Build the helper setup, then the desktop app.',
         'Run the binary from the Tauri release output.',
       ],
-      commands: ['npm install', 'cd tools/nookedit/desktop', 'npm run tauri build'],
+      commands: [
+        'npm install',
+        'npm run build:setup -w @nooksuite/host-setup',
+        'cd tools/nookedit/desktop',
+        'npm run tauri build',
+      ],
       buildNote:
         'The desktop README covers prerequisites, the headless checks, and the current known limits.',
     },

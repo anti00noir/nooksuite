@@ -65,6 +65,7 @@
       <ul class="bullet-list">
         <li>The host process owns the library: it creates <code>.nooksuite/</code>, allocates document ids, performs atomic writes, and streams bytes.</li>
         <li>NookBin asks the background service worker, which talks to the host over native messaging; the panel itself never performs file I/O.</li>
+        <li>The helper is one per-user executable: setup registers it under <code>HKCU</code> for Chrome and Edge, its manifest trusts exactly one pinned extension origin, and it exits when the pipe closes.</li>
         <li>If the host is not installed, NookBin falls back to IndexedDB and labels the active source in the panel footer.</li>
       </ul>
       <p class="section-more"><a href="https://github.com/anti00noir/nooksuite/blob/master/docs/spikes/p0/README.md" rel="noreferrer">Phase 0 evidence and harness &rarr;</a></p>

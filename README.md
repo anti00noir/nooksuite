@@ -106,6 +106,20 @@ nooksuite/
         └── host-setup/               # Installs the host and registers browsers
 ```
 
+## Releases
+
+Tagged builds are attached to [GitHub Releases](https://github.com/anti00noir/nooksuite/releases):
+
+| Tool | Tag | Assets |
+| --- | --- | --- |
+| NookBin | `nookbin-v0.2.0` | `NookBin_0.2.0.zip`, `SHA256SUMS.txt` |
+| NookEdit | `nookedit-v0.1.0` | `NookEdit_0.1.0_x64-setup.exe`, `nooksuite-host-setup.exe`, `SHA256SUMS.txt` |
+
+`.github/workflows/release.yml` builds one tool per tag, refuses a tag that
+disagrees with the packaged version, writes the checksum file, and publishes.
+Release notes come from `CHANGELOG.md`. Builds are unsigned, so verify the
+download against `SHA256SUMS.txt`.
+
 ## Development
 
 ```bash
