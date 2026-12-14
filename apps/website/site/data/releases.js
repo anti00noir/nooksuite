@@ -8,6 +8,26 @@
 
 export const releases = [
   {
+    id: 'nookbin-0.2.1',
+    tool: 'nookbin',
+    version: '0.2.1',
+    status: 'published',
+    publishedAt: '2026-12-14T02:04:36Z',
+    url: 'https://github.com/anti00noir/nooksuite/releases/tag/nookbin-v0.2.1',
+    summary:
+      'A copy fix for the size-limit warning; the release mechanism and extension ID are unchanged.',
+    items: [
+      'A file over 32 MB now reports "NookBin can only send files..." instead of calling the extension a proof of concept.',
+      'No behaviour changes; the manifest version matches the tag and the pinned key is unchanged.',
+      'The extension zip is built without sourcemaps and ships with SHA-256 checksums.',
+    ],
+    assets: [
+      { name: 'NookBin_0.2.1.zip', href: 'https://github.com/anti00noir/nooksuite/releases/download/nookbin-v0.2.1/NookBin_0.2.1.zip' },
+      { name: 'SHA256SUMS.txt', href: 'https://github.com/anti00noir/nooksuite/releases/download/nookbin-v0.2.1/SHA256SUMS.txt' },
+    ],
+    checksum: '8160ad580491f6c5eb48308b3af71507f2787d4cce257098b6cfa72e6921d38f',
+  },
+  {
     id: 'nookbin-0.2.0',
     tool: 'nookbin',
     version: '0.2.0',

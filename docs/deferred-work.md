@@ -1,6 +1,6 @@
 # Deferred work
 
-Last updated: 2026-12-09
+Last updated: 2026-12-14
 
 The NookEdit UI/UX rollout (foundation, shared shell, library workspace, and
 keyboard/navigation polish) is complete. This file records the work that was
@@ -48,6 +48,20 @@ intentionally deferred or remains a known limitation.
 - **Images.** Transforms are disabled above 40 megapixels to protect memory;
   the original can still be exported. Formats the canvas cannot encode are
   exported as PNG.
+
+### Distribution
+
+- **Signing.** The installer and the helper setup are unsigned, so SmartScreen
+  shows an unknown publisher. The first attempt will be the SignPath Foundation
+  program; until then `SHA256SUMS.txt` is the integrity check.
+- **Auto-update.** None. A new version is a manual download and install; the
+  installer replaces the app and re-runs the bundled helper setup.
+- **Browser coverage.** The helper registers Chrome and Edge. Chromium builds
+  that read Chrome's registry path work unchanged; a browser with its own path
+  needs its own key.
+- **Live folder mode.** NookBin reaches the library through the native host, not
+  the File System Access API, so no directory handle is persisted. The
+  host-owned folder stays the single source of truth.
 
 ### By design, not deferred
 
