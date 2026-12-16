@@ -97,6 +97,11 @@ jobs:
       - name: Test the setup program
         run: cargo test --manifest-path tools/nookedit/host-setup/Cargo.toml
 
+      # tauri-build refuses to compile while a bundled resource is missing, and
+      # the installer bundles nooksuite-host-setup.exe, so build it first.
+      - name: Build the helper and its setup program
+        run: npm run build:setup --workspace @nooksuite/host-setup
+
       # The Tauri context embeds the frontend dist at compile time, so build
       # the frontend before checking the Rust crate.
       - name: Build the desktop frontend
