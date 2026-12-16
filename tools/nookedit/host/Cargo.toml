@@ -10,7 +10,7 @@ name = "nooksuite-host"
 path = "src/main.rs"
 
 [dependencies]
-base64 = "0.22"
+base64 = "0.23"
 dirs = "7"
 nooksuite-library = { path = "../../../crates/nooksuite-library" }
 serde = { version = "1", features = ["derive"] }
