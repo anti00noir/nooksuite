@@ -1,0 +1,174 @@
+name: installer smoke
+
+# Builds the real NookEdit installer and runs the full per-user install cycle:
+# silent install, default paths and shortcuts, the bundled helper setup runs
+# and registers the pinned origin, --check pings the installed helper, and the
+# uninstaller removes both programs and both HKCU registrations while leaving
+# the document library alone.
+#
+# This is the only check that exercises NSIS_HOOK_POSTINSTALL and
+# NSIS_HOOK_PREUNINSTALL and the bundled nooksuite-host-setup.exe resource.
+# It takes several minutes, so it runs weekly and on demand rather than on
+# every push. installer-smoke.yml only reads; nothing is published.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 3 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installer-smoke
+  cancel-in-progress: false
+
+jobs:
+  install-uninstall:
+    name: silent install, ping, uninstall
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            tools/nookedit/host
+            tools/nookedit/host-setup
+            tools/nookedit/desktop/src-tauri
+
+      - run: npm ci
+
+      # The setup executable embeds the helper and the installer bundles the
+      # setup executable, so this order is required.
+      - name: Build the helper and its setup program
+        run: npm run build:setup --workspace @nooksuite/host-setup
+
+      - name: Build the installer
+        run: npm run tauri --workspace @nooksuite/nookedit-desktop -- build
+
+      - name: Install silently
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $installer = Get-ChildItem 'tools/nookedit/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe' |
+            Select-Object -First 1
+          if (-not $installer) { throw 'no installer was built' }
+
+          $process = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "installer exited with $($process.ExitCode)" }
+
+          $installDir = Join-Path $env:LOCALAPPDATA 'NookEdit'
+          $hostDir = Join-Path $env:LOCALAPPDATA 'NookSuite\host'
+
+          foreach ($path in @(
+            (Join-Path $installDir 'nookedit.exe'),
+            (Join-Path $installDir 'nooksuite-host-setup.exe'),
+            (Join-Path $installDir 'uninstall.exe'),
+            (Join-Path $hostDir 'nooksuite-host.exe'),
+            (Join-Path $hostDir 'dev.nooksuite.host.json')
+          )) {
+            if (-not (Test-Path $path)) { throw "missing after install: $path" }
+          }
+
+          # The bundled setup and the installed helper must be the binaries
+          # this build produced, not stale copies from elsewhere.
+          $pairs = @(
+            @('tools/nookedit/host-setup/target/release/nooksuite-host-setup.exe', (Join-Path $installDir 'nooksuite-host-setup.exe')),
+            @('tools/nookedit/host/target/release/nooksuite-host.exe', (Join-Path $hostDir 'nooksuite-host.exe'))
+          )
+          foreach ($pair in $pairs) {
+            $built = (Get-FileHash $pair[0] -Algorithm SHA256).Hash
+            $installed = (Get-FileHash $pair[1] -Algorithm SHA256).Hash
+            if ($built -ne $installed) { throw "installed $($pair[1]) differs from $($pair[0])" }
+          }
+
+          # The host manifest must trust exactly the id derived from NookBin's
+          # pinned manifest key, and both browser registrations must point at
+          # it.
+          $idLine = node tools/nookbin/extension/scripts/extension-id.mjs
+          if ($idLine -notmatch 'chrome-extension://([a-p]{32})/') { throw "could not read the pinned id from: $idLine" }
+          $expectedOrigin = "chrome-extension://$($Matches[1])/"
+
+          $manifest = Get-Content (Join-Path $hostDir 'dev.nooksuite.host.json') -Raw | ConvertFrom-Json
+          if ($manifest.allowed_origins.Count -ne 1 -or $manifest.allowed_origins[0] -ne $expectedOrigin) {
+            throw "allowed_origins is $($manifest.allowed_origins -join ', '), expected $expectedOrigin"
+          }
+
+          foreach ($key in @(
+            'HKCU:\Software\Google\Chrome\NativeMessagingHosts\dev.nooksuite.host',
+            'HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\dev.nooksuite.host'
+          )) {
+            if (-not (Test-Path $key)) { throw "missing registration: $key" }
+          }
+          $chromeKey = Get-ItemProperty 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\dev.nooksuite.host'
+          if ($chromeKey.'(default)' -ne (Join-Path $hostDir 'dev.nooksuite.host.json')) {
+            throw "Chrome registration points at $($chromeKey.'(default)')"
+          }
+
+          # A file in the library must survive installation and --check.
+          $libraryDir = Join-Path $env:USERPROFILE 'Documents\NookSuite'
+          New-Item -ItemType Directory -Path $libraryDir -Force | Out-Null
+          Set-Content -Path (Join-Path $libraryDir 'smoke-marker.txt') -Value 'keep'
+
+      - name: Ping the installed helper
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $setup = Join-Path $env:LOCALAPPDATA 'NookEdit\nooksuite-host-setup.exe'
+          $output = Join-Path $env:RUNNER_TEMP 'check.txt'
+          $process = Start-Process -FilePath $setup -ArgumentList '--check' -Wait -PassThru `
+            -RedirectStandardOutput $output
+          $text = Get-Content $output -Raw
+          Write-Output $text
+
+          if ($process.ExitCode -ne 0) { throw "--check exited with $($process.ExitCode)" }
+          if ($text -notmatch 'browsers\s+Chrome, Edge') { throw 'helper did not report Chrome and Edge' }
+
+      - name: Uninstall silently
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          $uninstaller = Join-Path $env:LOCALAPPDATA 'NookEdit\uninstall.exe'
+          $process = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "uninstaller exited with $($process.ExitCode)" }
+
+          # NSIS uninstallers may hand off to a temporary copy, so wait for the
+          # install folder to disappear instead of assuming it is synchronous.
+          $deadline = (Get-Date).AddSeconds(60)
+          while ((Test-Path (Join-Path $env:LOCALAPPDATA 'NookEdit')) -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 2
+          }
+
+      - name: Verify removal and the kept library
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          foreach ($path in @(
+            (Join-Path $env:LOCALAPPDATA 'NookEdit'),
+            (Join-Path $env:LOCALAPPDATA 'NookSuite\host'),
+            'HKCU:\Software\Google\Chrome\NativeMessagingHosts\dev.nooksuite.host',
+            'HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\dev.nooksuite.host'
+          )) {
+            if (Test-Path $path) { throw "still present after uninstall: $path" }
+          }
+
+          $libraryDir = Join-Path $env:USERPROFILE 'Documents\NookSuite'
+          if (-not (Test-Path (Join-Path $libraryDir 'smoke-marker.txt'))) {
+            throw 'uninstall removed the library marker'
+          }
+          if (-not (Test-Path (Join-Path $libraryDir '.nooksuite\library.json'))) {
+            throw 'uninstall removed library.json'
+          }

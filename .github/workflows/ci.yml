@@ -1,0 +1,106 @@
+name: ci
+
+# Runs on every push to master and every pull request. Releases stay
+# tag-driven in release.yml; this keeps the pinned extension id, the package
+# contents, the version pairs, and the Rust crates honest in between.
+#
+# The installer (NSIS hooks plus the bundled helper setup) needs a full Tauri
+# build and a real install/uninstall cycle, so that lives in
+# installer-smoke.yml on a weekly schedule and on demand.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: workspace, extension, and site
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          # Matches release.yml. Node 26's npm gates install scripts, which
+          # warns on esbuild's postinstall.
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Version consistency
+        run: node scripts/check-versions.mjs
+
+      - name: Build the extension
+        run: npm run build --workspace @nooksuite/nookbin-extension
+
+      # Fails if the pinned `key` changed, which would silently orphan every
+      # existing install because Chrome would derive a different extension id.
+      - name: Check the pinned extension id
+        run: node tools/nookbin/extension/scripts/extension-id.mjs
+
+      - name: Package the extension
+        run: node tools/nookbin/extension/scripts/package.mjs
+
+      - name: Check the package
+        run: node scripts/check-extension-zip.mjs
+
+      - name: Build the site
+        run: npm run build --workspace @nooksuite/website
+
+  rust:
+    name: helper, setup, and desktop shell
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            tools/nookedit/host
+            tools/nookedit/host-setup
+            tools/nookedit/desktop/src-tauri
+
+      - run: npm ci
+
+      # host-setup embeds the helper executable at compile time and its build
+      # script fails with instructions when none exists, so build the helper
+      # first. Tests embed the debug build; the release build is exercised by
+      # installer-smoke.yml.
+      - name: Build the helper
+        run: cargo build --manifest-path tools/nookedit/host/Cargo.toml
+
+      - name: Test the helper
+        run: cargo test --manifest-path tools/nookedit/host/Cargo.toml
+
+      - name: Test the setup program
+        run: cargo test --manifest-path tools/nookedit/host-setup/Cargo.toml
+
+      # The Tauri context embeds the frontend dist at compile time, so build
+      # the frontend before checking the Rust crate.
+      - name: Build the desktop frontend
+        run: npm run build --workspace @nooksuite/nookedit-desktop
+
+      - name: Check the desktop shell
+        run: cargo check --manifest-path tools/nookedit/desktop/src-tauri/Cargo.toml

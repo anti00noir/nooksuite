@@ -129,6 +129,13 @@ npm run dev        # watch mode; rebuilds on save
 npm test           # run every workspace's unit tests
 ```
 
+Checks run on every push to `master` and on pull requests
+(`.github/workflows/ci.yml`): unit tests, version consistency
+(`node scripts/check-versions.mjs`), the pinned extension id, the packaged zip
+contents, the site build, the Rust tests, and `cargo check` for the desktop
+shell. The full per-user installer cycle runs weekly and on demand in
+`.github/workflows/installer-smoke.yml`.
+
 Chrome's **Load unpacked** must point at `tools/nookbin/extension/dist/`, not
 the source folder. After changes, reload the extension from `chrome://extensions`.
 
