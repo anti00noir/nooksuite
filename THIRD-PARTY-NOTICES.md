@@ -16,6 +16,7 @@ crates under `~/.cargo/registry/`.
 | `@codemirror/theme-one-dark` | 6.1 | MIT |
 | pdf.js (`pdfjs-dist`) | 6.5 | Apache-2.0 |
 | pdf-lib | 1.17 | MIT |
+| `@pdf-lib/fontkit` | 1.1 | MIT |
 | mammoth | 1.13 | BSD-2-Clause |
 | fflate | 0.8 | MIT |
 | react-markdown, remark-gfm | 10.x / 4.x | MIT |
@@ -30,6 +31,15 @@ crates under `~/.cargo/registry/`.
 ships with the package at `node_modules/pdfjs-dist/LICENSE`. NookEdit uses it
 unmodified except for the configuration passed at runtime; no files are
 patched.
+
+### SIL Open Font License notice
+
+Typed signatures use Caveat (Copyright 2014 The Caveat Project Authors,
+https://github.com/googlefonts/caveat), bundled under the SIL Open Font License
+1.1. The license text ships at
+`tools/nookedit/desktop/src/assets/fonts/OFL.txt` and is included with the
+application's source; the font is embedded, subset, only into PDFs that contain
+a typed signature.
 
 ### WebView2
 

@@ -6,8 +6,8 @@
 //
 //   - NookBin's manifest.json and its package.json (the zip is named from the
 //     package version while the installed version comes from the manifest)
-//   - NookEdit's tauri.conf.json, its package.json, and the two helper crates
-//     that are versioned alongside NookEdit
+//   - NookEdit's tauri.conf.json, its package.json, its Tauri Cargo.toml, and
+//     the two helper crates that are versioned alongside NookEdit
 
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -37,6 +37,7 @@ const groups = [
     versions: [
       ['tauri.conf.json', readJson('tools/nookedit/desktop/src-tauri/tauri.conf.json').version],
       ['desktop package.json', readJson('tools/nookedit/desktop/package.json').version],
+      ['desktop Cargo.toml', readCargoVersion('tools/nookedit/desktop/src-tauri/Cargo.toml')],
       ['host Cargo.toml', readCargoVersion('tools/nookedit/host/Cargo.toml')],
       ['host-setup Cargo.toml', readCargoVersion('tools/nookedit/host-setup/Cargo.toml')],
     ],

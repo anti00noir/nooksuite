@@ -1,5 +1,16 @@
 import type { PDFDocumentProxy, PageViewport } from 'pdfjs-dist';
 
+import {
+  DEFAULT_SIGNATURE_COLOR,
+  parseSignatureMarker,
+  signatureLabel,
+  signaturePlacementSize,
+  SIGNATURE_MARKER_TITLE,
+  SIGNATURE_TITLE,
+  type SignatureMarker,
+  type SignatureSource,
+} from './pdf-signatures';
+
 export type PdfRect = [x: number, y: number, width: number, height: number];
 export type PdfQuad = [
   x1: number,
@@ -15,7 +26,12 @@ export type PdfQuad = [
 /** Text markup annotations the viewer can create and display. */
 export type MarkupKind = 'highlight' | 'underline' | 'strikeout' | 'squiggly';
 
-export type AnnotationKind = 'note' | MarkupKind | 'ink' | 'text';
+export type AnnotationKind =
+  | 'note'
+  | MarkupKind
+  | 'ink'
+  | 'text'
+  | 'signature';
 
 /** A flat list of PDF-space x/y pairs for one ink stroke. */
 export type PdfInkPath = number[];
@@ -49,6 +65,10 @@ export type PageAnnotation = {
   color: string;
   /** Point size for free-text boxes; other kinds keep the default. */
   fontSize?: number;
+  /** Source for a signature annotation (drawn image or typed name). */
+  signature?: SignatureSource;
+  /** Optional date stamp printed under a signature (YYYY-MM-DD). */
+  signatureDate?: string;
   draft: boolean;
 };
 
@@ -67,6 +87,10 @@ export type AnnotationDraft = {
   color: string;
   /** Point size for free-text boxes. */
   fontSize?: number;
+  /** Source for a signature draft. */
+  signature?: SignatureSource;
+  /** Optional date stamp for a signature draft. */
+  signatureDate?: string;
 };
 
 /** An annotation after its source page has been mapped into the page plan. */
@@ -110,6 +134,7 @@ export const ANNOTATION_LABELS: Record<AnnotationKind, string> = {
   squiggly: 'Squiggly',
   ink: 'Ink',
   text: 'Text box',
+  signature: 'Signature',
 };
 
 /** PDF annotation subtype names, keyed by viewer kind. */
@@ -121,6 +146,7 @@ const KIND_TO_SUBTYPE: Record<AnnotationKind, string> = {
   squiggly: 'Squiggly',
   ink: 'Ink',
   text: 'FreeText',
+  signature: 'Stamp',
 };
 
 const SUBTYPE_TO_KIND: Record<string, AnnotationKind> = {
@@ -138,13 +164,14 @@ const SUBTYPE_TO_KIND: Record<string, AnnotationKind> = {
  *
  * The page canvas must skip these appearances, or a saved text box would draw
  * its text twice: once from the PDF appearance stream and once from the
- * overlay. Widgets and other subtypes still render on the canvas.
+ * overlay. Signatures are Stamp annotations and are handled separately because
+ * other tools' stamps should keep rendering on the canvas.
  */
 export function isOverlaySubtype(subtype: string | undefined): boolean {
   return !!subtype && SUBTYPE_TO_KIND[subtype] !== undefined;
 }
 
-type AnnotationData = {
+export type AnnotationLike = {
   id?: string;
   subtype?: string;
   rect?: number[];
@@ -156,6 +183,8 @@ type AnnotationData = {
   color?: ArrayLike<number> | null;
   defaultAppearanceData?: { fontSize?: number };
 };
+
+type AnnotationData = AnnotationLike;
 
 function rectFromPdf(rect: number[] | undefined): PdfRect | null {
   if (!rect || rect.length < 4) return null;
@@ -254,8 +283,92 @@ function textOf(value: string | undefined): string {
   return typeof value === 'string' ? value : '';
 }
 
+type SignatureMarkerCandidate = {
+  marker: SignatureMarker;
+  rect: PdfRect;
+  used: boolean;
+};
+
+function signatureMarkerCandidates(
+  annotations: AnnotationLike[],
+): SignatureMarkerCandidate[] {
+  const candidates: SignatureMarkerCandidate[] = [];
+  for (const data of annotations) {
+    if (data.subtype !== 'Stamp') continue;
+    if (textOf(data.titleObj?.str) !== SIGNATURE_MARKER_TITLE) continue;
+    const contents = textOf(data.contentsObj?.str) || textOf(data.contents);
+    const marker = parseSignatureMarker(contents);
+    const rect = rectFromPdf(data.rect);
+    if (!marker || !rect) continue;
+    candidates.push({ marker, rect, used: false });
+  }
+  return candidates;
+}
+
+function rectsClose(a: PdfRect, b: PdfRect, tolerance = 1.5): boolean {
+  return a.every(
+    (value, index) => Math.abs(value - b[index]) <= tolerance,
+  );
+}
+
+function takeSignatureMarker(
+  candidates: SignatureMarkerCandidate[],
+  rect: PdfRect,
+): SignatureMarkerCandidate | null {
+  const match = candidates.find(
+    (candidate) => !candidate.used && rectsClose(candidate.rect, rect),
+  );
+  if (!match) return null;
+  match.used = true;
+  return match;
+}
+
 /**
- * Collect notes and text-markup annotations from every page.
+ * Pair visible signature stamps with the hidden marker holding their source.
+ *
+ * The marker's Rect mirrors the visible stamp and is updated with it, so a
+ * geometry match survives page rebuilds where pdf.js annotation ids change.
+ */
+function pairPageSignatures(pageAnnotations: AnnotationLike[]) {
+  const paired = new Map<
+    AnnotationLike,
+    { marker: SignatureMarker; rect: PdfRect }
+  >();
+  const candidates = signatureMarkerCandidates(pageAnnotations);
+
+  for (const data of pageAnnotations) {
+    if (data.subtype !== 'Stamp') continue;
+    if (textOf(data.titleObj?.str) !== SIGNATURE_TITLE) continue;
+    const rect = rectFromPdf(data.rect);
+    if (!rect) continue;
+    const candidate = takeSignatureMarker(candidates, rect);
+    if (candidate) paired.set(data, { marker: candidate.marker, rect });
+  }
+  return paired;
+}
+
+/**
+ * Ids pdf.js must not paint on the canvas because the viewer overlay owns them.
+ *
+ * Signatures are skipped only when paired with a valid marker, so stamps from
+ * other tools stay visible on the canvas.
+ */
+export function overlayAnnotationIds(
+  pageAnnotations: AnnotationLike[],
+): Set<string> {
+  const ids = new Set<string>();
+  const signatures = pairPageSignatures(pageAnnotations);
+  for (const data of pageAnnotations) {
+    if (!data.id || !data.subtype) continue;
+    if (isOverlaySubtype(data.subtype) || signatures.has(data)) {
+      ids.add(data.id);
+    }
+  }
+  return ids;
+}
+
+/**
+ * Collect notes, text markup, ink, text boxes, and signatures from every page.
  *
  * The viewer draws these itself because it renders the page to a bare canvas;
  * pdf.js does not paint the annotation layer in that mode.
@@ -275,7 +388,33 @@ export async function readPageAnnotations(
   const annotations: PageAnnotation[] = [];
 
   perPage.forEach((pageAnnotations, pageIndex) => {
+    const signatures = pairPageSignatures(pageAnnotations);
+
     for (const data of pageAnnotations) {
+      if (data.subtype === 'Stamp') {
+        const paired = signatures.get(data);
+        if (!paired) continue;
+
+        annotations.push({
+          id: paired.marker.id,
+          kind: 'signature',
+          page: pageIndex,
+          rects: [paired.rect],
+          quads: [],
+          inkLists: [],
+          contents: signatureLabel(paired.marker.source),
+          title: '',
+          color: paired.marker.color,
+          fontSize: TEXT_FONT_SIZE,
+          signature: paired.marker.source,
+          ...(paired.marker.date
+            ? { signatureDate: paired.marker.date }
+            : {}),
+          draft: false,
+        });
+        continue;
+      }
+
       const subtype = data.subtype;
       const kind = subtype ? SUBTYPE_TO_KIND[subtype] : undefined;
       if (!kind) continue;
@@ -283,6 +422,9 @@ export async function readPageAnnotations(
       const isNote = kind === 'note';
       const isInk = kind === 'ink';
       const isText = kind === 'text';
+      // Signature stamps were handled above; the remaining kinds are notes,
+      // ink, text boxes, and the four text-markup subtypes.
+      const markupKind = kind as MarkupKind;
       const quads = isNote || isInk || isText ? [] : quadsFromData(data);
       const inkLists = isInk ? inkListsFromData(data) : [];
       const rect = rectFromPdf(data.rect);
@@ -313,7 +455,10 @@ export async function readPageAnnotations(
           ? NOTE_COLOR
           : isText
             ? TEXT_COLOR
-            : cssColor(data.color, isInk ? INK_COLOR : MARKUP_COLORS[kind]),
+            : cssColor(
+                data.color,
+                isInk ? INK_COLOR : MARKUP_COLORS[markupKind],
+              ),
         fontSize: isText
           ? normalizeTextFontSize(data.defaultAppearanceData?.fontSize)
           : TEXT_FONT_SIZE,
@@ -455,6 +600,39 @@ export function createTextDraft(
     contents: '',
     color: TEXT_COLOR,
     fontSize: normalizeTextFontSize(fontSize),
+  };
+}
+
+/** Build a signature draft centred on a PDF-space point. */
+export function createSignatureDraft(
+  id: string,
+  entryKey: string,
+  page: number,
+  point: [number, number],
+  source: SignatureSource,
+  color = DEFAULT_SIGNATURE_COLOR,
+  date?: string,
+): AnnotationDraft {
+  const size = signaturePlacementSize(source, date);
+  return {
+    id,
+    entryKey,
+    page,
+    kind: 'signature',
+    rects: [
+      [
+        point[0] - size.width / 2,
+        point[1] - size.height / 2,
+        size.width,
+        size.height,
+      ],
+    ],
+    quads: [],
+    inkLists: [],
+    contents: signatureLabel(source),
+    color,
+    signature: source,
+    ...(date ? { signatureDate: date } : {}),
   };
 }
 

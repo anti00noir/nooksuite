@@ -20,6 +20,7 @@ type Props = {
   onChangeDraft: (id: string, contents: string) => void;
   onRemoveSaved: (id: string) => void;
   onChangeSaved: (id: string, contents: string) => void;
+  onRequestSignature: () => void;
   onClose: () => void;
 };
 
@@ -63,6 +64,11 @@ const TOOLS: Array<{
     title: 'Text box: pick this tool, then drag to place a text box',
     hint: 'Drag to place a text box, then type in the panel.',
   },
+  {
+    value: 'signature',
+    title: 'Signature: pick a saved or new signature, then click the page',
+    hint: 'Click the page to place the signature. Drag to move it, or drag a corner to resize.',
+  },
 ];
 
 export function PdfAnnotationPanel({
@@ -78,6 +84,7 @@ export function PdfAnnotationPanel({
   onChangeDraft,
   onRemoveSaved,
   onChangeSaved,
+  onRequestSignature,
   onClose,
 }: Props) {
   const groups = useMemo(() => {
@@ -128,7 +135,9 @@ export function PdfAnnotationPanel({
               type="button"
               className="ghost"
               onClick={() =>
-                onToolChange(tool === item.value ? 'select' : item.value)
+                item.value === 'signature'
+                  ? onRequestSignature()
+                  : onToolChange(tool === item.value ? 'select' : item.value)
               }
               aria-pressed={tool === item.value}
               title={item.title}
@@ -247,7 +256,8 @@ export function PdfAnnotationPanel({
                   ✕
                 </button>
 
-                {(annotation.draft || annotation.id === selectedId) && (
+                {(annotation.kind !== 'signature' &&
+                  (annotation.draft || annotation.id === selectedId)) && (
                   <textarea
                     className="pdf-annotation-note-input"
                     value={annotation.contents}

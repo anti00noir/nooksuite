@@ -96,6 +96,7 @@ export function DocumentView({
   const pdfRef = useRef<PdfViewerHandle>(null);
   const imageRef = useRef<ImagePreviewHandle>(null);
   const [pdfDirty, setPdfDirty] = useState(false);
+  const [flattenPdf, setFlattenPdf] = useState(false);
   const [imageDirty, setImageDirty] = useState(false);
   const [content, setContent] = useState('');
   const [baseline, setBaseline] = useState('');
@@ -630,6 +631,15 @@ export function DocumentView({
       if (transformedImage) {
         const bytes = await transformedImage.buildBytes();
         await api.exportDocumentBytes(destination, bytes);
+      } else if (
+        format.preview === 'pdf' &&
+        flattenPdf &&
+        pdfRef.current
+      ) {
+        // Flattening applies only to this exported copy; the library keeps
+        // its editable annotations.
+        const bytes = await pdfRef.current.buildBytes(true);
+        await api.exportDocumentBytes(destination, bytes);
       } else if (format.preview === 'pdf' && pdfRef.current?.isDirty()) {
         const bytes = await pdfRef.current.buildBytes();
         await api.exportDocumentBytes(destination, bytes);
@@ -645,7 +655,11 @@ export function DocumentView({
       } else {
         await api.exportDocument(root, record.id, destination, null);
       }
-      setNotice(`Exported to ${destination}.`);
+      setNotice(
+        format.preview === 'pdf' && flattenPdf
+          ? `Exported flattened copy to ${destination}.`
+          : `Exported to ${destination}.`,
+      );
     } catch (cause) {
       setError(describeError(cause));
     } finally {
@@ -667,6 +681,15 @@ export function DocumentView({
           : `Reopen as ${ENCODING_LABELS[encoding]}`,
       onSelect: requestReopen,
       disabled: busy || loading,
+    });
+  }
+
+  if (format.preview === 'pdf') {
+    menuItems.push({
+      label: flattenPdf
+        ? '✓ Flatten annotations and forms on export'
+        : 'Flatten annotations and forms on export',
+      onSelect: () => setFlattenPdf((value) => !value),
     });
   }
 

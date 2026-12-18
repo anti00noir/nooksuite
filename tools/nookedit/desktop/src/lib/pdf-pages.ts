@@ -9,8 +9,10 @@ import type {
   PDFDocument,
   PDFFont,
   PDFName,
+  PDFPage,
   PDFRef,
 } from 'pdf-lib';
+import fontkit from '@pdf-lib/fontkit';
 import type {
   AnnotationDraft,
   AnnotationKind,
@@ -28,6 +30,26 @@ import {
   translateQuads,
   translateRects,
 } from './pdf-annotations';
+import {
+  DEFAULT_SIGNATURE_COLOR,
+  encodeSignatureMarker,
+  normalizeSignatureText,
+  parseSignatureMarker,
+  SIGNATURE_DATE_COLOR,
+  SIGNATURE_DATE_FONT_SIZE,
+  SIGNATURE_FONT_URL,
+  SIGNATURE_MARKER_TITLE,
+  SIGNATURE_TITLE,
+  signatureContentRect,
+  signatureDateBaseline,
+  signatureImageBytes,
+  signatureImageKind,
+  signatureLabel,
+  signatureMarkerNm,
+  signatureNm,
+  type SignatureMarker,
+  type SignatureSource,
+} from './pdf-signatures';
 import {
   encodeTextEditMarker,
   parseTextEditMarker,
@@ -78,6 +100,10 @@ export type SavedAnnotationChange = {
   geometry?: PdfGeometry;
   /** New point size when a free-text box has been resized typographically. */
   fontSize?: number;
+  /** New stroke/fill color when a signature's color was changed. */
+  color?: string;
+  /** New date stamp for a signature; `null` removes the date line. */
+  signatureDate?: string | null;
 };
 
 export type PlanState = {
@@ -223,6 +249,7 @@ export async function buildEditedPdfBytes(
   annotations: AnnotationDraft[] = [],
   savedChanges: SavedAnnotationChange[] = [],
   textEdits: PdfTextEdit[] = [],
+  flatten = false,
 ): Promise<Uint8Array> {
   if (plan.length === 0) {
     throw new Error('A PDF must keep at least one page.');
@@ -233,7 +260,8 @@ export async function buildEditedPdfBytes(
     if (
       annotations.length === 0 &&
       savedChanges.length === 0 &&
-      textEdits.length === 0
+      textEdits.length === 0 &&
+      !flatten
     ) {
       return bytes;
     }
@@ -244,6 +272,7 @@ export async function buildEditedPdfBytes(
       annotations,
       savedChanges,
       textEdits,
+      flatten,
     );
   }
 
@@ -283,6 +312,7 @@ export async function buildEditedPdfBytes(
       annotations,
       savedChanges,
       textEdits,
+      flatten,
     );
   } finally {
     await baked?.destroy();
@@ -296,6 +326,7 @@ async function finalizeExtractedBytes(
   annotations: AnnotationDraft[],
   savedChanges: SavedAnnotationChange[],
   textEdits: PdfTextEdit[],
+  flatten = false,
 ): Promise<Uint8Array> {
   const needsRotation = plan.some((entry) => entry.rotation !== 0);
   const needsAnnotations = annotations.length > 0;
@@ -306,7 +337,8 @@ async function finalizeExtractedBytes(
     !hasFormFields &&
     !needsAnnotations &&
     !needsSavedChanges &&
-    !needsTextEdits
+    !needsTextEdits &&
+    !flatten
   ) {
     return bytes;
   }
@@ -323,20 +355,41 @@ async function finalizeExtractedBytes(
     savedChanges.some(
       (change) => change.kind === 'text' && !change.deleted,
     );
+  const needsSignature =
+    annotations.some((draft) => draft.kind === 'signature') ||
+    savedChanges.some((change) => change.kind === 'signature');
   const freeTextFont =
-    needsFreeText || needsTextEdits
+    needsFreeText || needsTextEdits || needsSignature
       ? await document.embedFont(pdfLib.StandardFonts.Helvetica)
       : null;
+
+  // Typed signatures use the bundled OFL Caveat font, subset into the PDF.
+  const signatureFonts: SignatureFonts = {
+    helvetica: freeTextFont,
+    caveat: null,
+  };
+  if (needsSignature) {
+    try {
+      registerSignatureFontkit(document, pdfLib);
+      const fontBytes = await loadSignatureFontBytes();
+      signatureFonts.caveat = await document.embedFont(fontBytes, {
+        subset: true,
+      });
+    } catch (cause) {
+      console.warn('Could not embed the signature font', cause);
+    }
+  }
 
   if (hasFormFields) restoreFieldParents(document, pdfLib);
 
   if (needsSavedChanges) {
-    applySavedAnnotationChanges(
+    await applySavedAnnotationChanges(
       document,
       plan,
       savedChanges,
       pdfLib,
       freeTextFont,
+      signatureFonts,
     );
   }
 
@@ -353,11 +406,22 @@ async function finalizeExtractedBytes(
   }
 
   if (needsAnnotations) {
-    addAnnotationDrafts(document, plan, annotations, pdfLib, freeTextFont);
+    await addAnnotationDrafts(
+      document,
+      plan,
+      annotations,
+      pdfLib,
+      freeTextFont,
+      signatureFonts,
+    );
   }
 
   if (needsTextEdits && freeTextFont) {
     addTextEdits(document, plan, textEdits, pdfLib, freeTextFont);
+  }
+
+  if (flatten) {
+    await flattenDocument(document, pdfLib);
   }
 
   return document.save();
@@ -563,20 +627,449 @@ function annotationMatches(
   );
 }
 
+type SignatureFonts = {
+  helvetica: PDFFont | null;
+  caveat: PDFFont | null;
+};
+
+let signatureFontBytes: Promise<Uint8Array> | null = null;
+
+/** Fetch the bundled Caveat TTF once per session for typed signatures. */
+function loadSignatureFontBytes(): Promise<Uint8Array> {
+  if (!signatureFontBytes) {
+    signatureFontBytes = fetch(SIGNATURE_FONT_URL)
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error(
+            `Could not load the signature font (${response.status}).`,
+          );
+        }
+        return new Uint8Array(await response.arrayBuffer());
+      })
+      .catch((cause) => {
+        signatureFontBytes = null;
+        throw cause;
+      });
+  }
+  return signatureFontBytes;
+}
+
+function registerSignatureFontkit(
+  document: PDFDocument,
+  _pdfLib: typeof import('pdf-lib'),
+): void {
+  document.registerFontkit(
+    fontkit as unknown as Parameters<PDFDocument['registerFontkit']>[0],
+  );
+}
+
+function signatureMarkerContent(
+  id: string,
+  source: SignatureSource,
+  color: string,
+  date?: string,
+): string {
+  const marker: SignatureMarker = {
+    nookedit: 'signature',
+    id,
+    source,
+    color,
+    ...(date ? { date } : {}),
+  };
+  return encodeSignatureMarker(marker);
+}
+
+/**
+ * Draw a signature into a Stamp appearance stream and attach it to `dict`.
+ *
+ * The form BBox equals the annotation Rect and commands use page coordinates,
+ * matching free-text and ink appearances, so moving the annotation never
+ * needs more than a fresh Rect/AP rewrite. Image signatures embed the decoded
+ * PNG/JPEG as an XObject; typed signatures draw subset Caveat text.
+ */
+async function writeSignatureAppearance(
+  document: PDFDocument,
+  dict: PDFDict,
+  rect: PdfRect,
+  source: SignatureSource,
+  color: string,
+  date: string | undefined,
+  fonts: SignatureFonts,
+  pdfLib: typeof import('pdf-lib'),
+): Promise<void> {
+  const { PDFName, PDFNumber } = pdfLib;
+  const [x, y, width, height] = rect;
+  const [red, green, blue] = colorToRgb(color);
+  const [cx, cy, cw, ch] = signatureContentRect(rect, !!date);
+  const commands = [
+    'q',
+    `${x.toFixed(2)} ${y.toFixed(2)} ${width.toFixed(2)} ${height.toFixed(2)} re W n`,
+  ];
+  const xObjects: Record<string, PDFRef> = {};
+  const resourceFonts: Record<string, PDFRef> = {};
+
+  if (source.type === 'image') {
+    const bytes = signatureImageBytes(source.dataUrl);
+    const image =
+      signatureImageKind(source.dataUrl) === 'jpg'
+        ? await document.embedJpg(bytes)
+        : await document.embedPng(bytes);
+    const imageWidth = Math.max(1, image.width || source.width);
+    const imageHeight = Math.max(1, image.height || source.height);
+    const scale = Math.min(cw / imageWidth, ch / imageHeight);
+    const drawWidth = Math.max(0.1, imageWidth * scale);
+    const drawHeight = Math.max(0.1, imageHeight * scale);
+    const dx = cx + (cw - drawWidth) / 2;
+    const dy = cy + (ch - drawHeight) / 2;
+    commands.push(
+      'q',
+      `${drawWidth.toFixed(2)} 0 0 ${drawHeight.toFixed(2)} ${dx.toFixed(
+        2,
+      )} ${dy.toFixed(2)} cm`,
+      '/SigIm0 Do',
+      'Q',
+    );
+    xObjects.SigIm0 = image.ref;
+  } else if (fonts.caveat) {
+    const font = fonts.caveat;
+    const size = Math.min(96, Math.max(10, Math.round(source.fontSize)));
+    const text = encodableText(font, normalizeSignatureText(source.text));
+    let textWidth = 0;
+    try {
+      textWidth = font.widthOfTextAtSize(text, size);
+    } catch {
+      textWidth = Math.max(1, text.length * size * 0.48);
+    }
+    const naturalHeight = size * 1.25;
+    const fit = Math.min(
+      cw / Math.max(1, textWidth),
+      ch / Math.max(1, naturalHeight),
+    );
+    const drawSize = Math.max(4, size * fit);
+    const drawWidth = textWidth * fit;
+    const dx = cx + (cw - drawWidth) / 2;
+    const baseline = cy + (ch - drawSize * 1.05) / 2 + drawSize * 0.18;
+    commands.push(
+      'BT',
+      `/SigFont ${drawSize.toFixed(2)} Tf`,
+      `${red.toFixed(3)} ${green.toFixed(3)} ${blue.toFixed(3)} rg`,
+      `1 0 0 1 ${dx.toFixed(2)} ${baseline.toFixed(2)} Tm`,
+      `${font.encodeText(text).toString()} Tj`,
+      'ET',
+    );
+    resourceFonts.SigFont = font.ref;
+  }
+
+  if (date && fonts.helvetica) {
+    const font = fonts.helvetica;
+    const size = SIGNATURE_DATE_FONT_SIZE;
+    const text = encodableText(font, date);
+    let dateWidth = 0;
+    try {
+      dateWidth = font.widthOfTextAtSize(text, size);
+    } catch {
+      dateWidth = date.length * size * 0.5;
+    }
+    const [dr, dg, db] = colorToRgb(SIGNATURE_DATE_COLOR);
+    const dx = x + Math.max(0, (width - dateWidth) / 2);
+    const baseline = signatureDateBaseline(rect);
+    commands.push(
+      'BT',
+      `/SigDate ${size} Tf`,
+      `${dr.toFixed(3)} ${dg.toFixed(3)} ${db.toFixed(3)} rg`,
+      `1 0 0 1 ${dx.toFixed(2)} ${baseline.toFixed(2)} Tm`,
+      `${font.encodeText(text).toString()} Tj`,
+      'ET',
+    );
+    resourceFonts.SigDate = font.ref;
+  }
+
+  commands.push('Q');
+  const resources: {
+    XObject?: Record<string, PDFRef>;
+    Font?: Record<string, PDFRef>;
+  } = {};
+  if (Object.keys(xObjects).length > 0) resources.XObject = xObjects;
+  if (Object.keys(resourceFonts).length > 0) resources.Font = resourceFonts;
+
+  const appearance = document.context.stream(commands.join('\n'), {
+    Type: PDFName.of('XObject'),
+    Subtype: PDFName.of('Form'),
+    BBox: [x, y, x + width, y + height],
+    Resources: document.context.obj(resources),
+  });
+
+  dict.set(
+    PDFName.of('Rect'),
+    document.context.obj([x, y, x + width, y + height]),
+  );
+  dict.set(PDFName.of('C'), document.context.obj(colorToRgb(color)));
+  dict.set(
+    PDFName.of('Contents'),
+    pdfLib.PDFHexString.fromText(signatureLabel(source)),
+  );
+  dict.set(PDFName.of('F'), PDFNumber.of(4));
+  dict.set(
+    PDFName.of('AP'),
+    document.context.obj({ N: document.context.register(appearance) }),
+  );
+}
+
+function addSignatureMarker(
+  document: PDFDocument,
+  page: PDFPage,
+  id: string,
+  rect: PdfRect,
+  source: SignatureSource,
+  color: string,
+  date: string | undefined,
+  pdfLib: typeof import('pdf-lib'),
+): PDFDict {
+  const { PDFHexString, PDFName } = pdfLib;
+  const [x, y, width, height] = rect;
+  const dict = document.context.obj({
+    Type: PDFName.of('Annot'),
+    Subtype: PDFName.of('Stamp'),
+    Rect: [x, y, x + width, y + height],
+    // Hidden: other viewers keep the source metadata without drawing a stamp.
+    F: 2,
+    NM: PDFHexString.fromText(signatureMarkerNm(id)),
+    T: PDFHexString.fromText(SIGNATURE_MARKER_TITLE),
+    Contents: PDFHexString.fromText(
+      signatureMarkerContent(id, source, color, date),
+    ),
+    P: page.ref,
+    M: PDFHexString.fromText(pdfDate(new Date())),
+  });
+  page.node.addAnnot(document.context.register(dict));
+  return dict;
+}
+
+async function addSignatureDraft(
+  document: PDFDocument,
+  page: PDFPage,
+  draft: AnnotationDraft,
+  rect: PdfRect,
+  fonts: SignatureFonts,
+  pdfLib: typeof import('pdf-lib'),
+): Promise<void> {
+  const source = draft.signature;
+  if (!source) return;
+  const { PDFHexString, PDFName } = pdfLib;
+  const modified = PDFHexString.fromText(pdfDate(new Date()));
+  const visible = document.context.obj({
+    Type: PDFName.of('Annot'),
+    Subtype: PDFName.of('Stamp'),
+    F: 4,
+    P: page.ref,
+    NM: PDFHexString.fromText(signatureNm(draft.id)),
+    T: PDFHexString.fromText(SIGNATURE_TITLE),
+    M: modified,
+  });
+  await writeSignatureAppearance(
+    document,
+    visible,
+    rect,
+    source,
+    draft.color,
+    draft.signatureDate,
+    fonts,
+    pdfLib,
+  );
+  page.node.addAnnot(document.context.register(visible));
+  addSignatureMarker(
+    document,
+    page,
+    draft.id,
+    rect,
+    source,
+    draft.color,
+    draft.signatureDate,
+    pdfLib,
+  );
+}
+
+type SignatureAnnotRefs = {
+  visibleEntry: unknown;
+  visibleDict: PDFDict | null;
+  markerEntry: unknown;
+  markerDict: PDFDict | null;
+};
+
+function lookupAnnotDict(
+  document: PDFDocument,
+  entry: unknown,
+  pdfLib: typeof import('pdf-lib'),
+): PDFDict | undefined {
+  const { PDFDict, PDFRef } = pdfLib;
+  return entry instanceof PDFRef
+    ? document.context.lookupMaybe(entry, PDFDict)
+    : entry instanceof PDFDict
+      ? entry
+      : undefined;
+}
+
+function findSignatureAnnotRefs(
+  document: PDFDocument,
+  annots: PDFArray,
+  change: SavedAnnotationChange,
+  pdfLib: typeof import('pdf-lib'),
+): SignatureAnnotRefs {
+  const { PDFName } = pdfLib;
+  const refs: SignatureAnnotRefs = {
+    visibleEntry: null,
+    visibleDict: null,
+    markerEntry: null,
+    markerDict: null,
+  };
+  const visibleNm = signatureNm(change.id);
+  const markerNm = signatureMarkerNm(change.id);
+  const expectedRect = change.rects[0];
+
+  for (let index = 0; index < annots.size(); index += 1) {
+    const entry = annots.get(index);
+    const dict = lookupAnnotDict(document, entry, pdfLib);
+    if (!dict) continue;
+    const subtype = dict
+      .lookupMaybe(PDFName.of('Subtype'), PDFName)
+      ?.decodeText();
+    if (subtype !== 'Stamp') continue;
+    const nm = textValue(dict, PDFName.of('NM'), pdfLib);
+    const title = textValue(dict, PDFName.of('T'), pdfLib);
+
+    if (!refs.visibleDict) {
+      const byNm = nm === visibleNm;
+      let byFallback = false;
+      if (!byNm && title === SIGNATURE_TITLE && expectedRect) {
+        const rect = rectOf(dict, pdfLib);
+        byFallback = !!rect && sameRect(rect, expectedRect);
+      }
+      if (byNm || byFallback) {
+        refs.visibleEntry = entry;
+        refs.visibleDict = dict;
+        continue;
+      }
+    }
+
+    if (!refs.markerDict) {
+      const byNm = nm === markerNm;
+      let byFallback = false;
+      if (!byNm && title === SIGNATURE_MARKER_TITLE) {
+        const marker = parseSignatureMarker(
+          textValue(dict, PDFName.of('Contents'), pdfLib),
+        );
+        byFallback = marker?.id === change.id;
+      }
+      if (byNm || byFallback) {
+        refs.markerEntry = entry;
+        refs.markerDict = dict;
+      }
+    }
+  }
+  return refs;
+}
+
+async function applySignatureSavedChange(
+  document: PDFDocument,
+  annots: PDFArray,
+  change: SavedAnnotationChange,
+  pdfLib: typeof import('pdf-lib'),
+  fonts: SignatureFonts,
+): Promise<void> {
+  const { PDFHexString, PDFName } = pdfLib;
+  const refs = findSignatureAnnotRefs(document, annots, change, pdfLib);
+  const visible = refs.visibleDict;
+  if (!visible) return;
+
+  if (change.deleted) {
+    const removeEntries = [refs.visibleEntry, refs.markerEntry].filter(
+      (entry): entry is NonNullable<typeof entry> => entry !== null,
+    );
+    for (const entry of removeEntries) {
+      const index = annots.indexOf(entry as never);
+      if (index !== undefined) annots.remove(index);
+    }
+    return;
+  }
+
+  const modified = PDFHexString.fromText(pdfDate(new Date()));
+  const oldRect = rectOf(visible, pdfLib) ?? change.rects[0];
+  let nextRect = oldRect;
+  if (change.geometry?.rects[0]) {
+    nextRect = change.geometry.rects[0];
+  } else if (change.move && oldRect) {
+    nextRect = translateRects([oldRect], change.move.dx, change.move.dy)[0];
+  }
+
+  const marker = refs.markerDict
+    ? parseSignatureMarker(
+        textValue(refs.markerDict, PDFName.of('Contents'), pdfLib),
+      )
+    : null;
+
+  if (marker) {
+    const color = change.color ?? marker.color;
+    const date =
+      change.signatureDate === null
+        ? undefined
+        : change.signatureDate ?? marker.date;
+    await writeSignatureAppearance(
+      document,
+      visible,
+      nextRect,
+      marker.source,
+      color,
+      date,
+      fonts,
+      pdfLib,
+    );
+    if (refs.markerDict) {
+      const [x, y, width, height] = nextRect;
+      refs.markerDict.set(
+        PDFName.of('Rect'),
+        document.context.obj([x, y, x + width, y + height]),
+      );
+      refs.markerDict.set(
+        PDFName.of('Contents'),
+        PDFHexString.fromText(
+          signatureMarkerContent(marker.id, marker.source, color, date),
+        ),
+      );
+      refs.markerDict.set(PDFName.of('M'), modified);
+    }
+  } else {
+    const [x, y, width, height] = nextRect;
+    visible.set(
+      PDFName.of('Rect'),
+      document.context.obj([x, y, x + width, y + height]),
+    );
+    if (change.color) {
+      visible.set(
+        PDFName.of('C'),
+        document.context.obj(colorToRgb(change.color)),
+      );
+    }
+  }
+
+  visible.set(PDFName.of('M'), modified);
+}
+
 /**
  * Apply content edits and deletions to annotations already in the PDF.
  *
  * The source page is mapped through the plan, so changes follow reordered or
  * duplicated pages. Matching uses the annotation subtype and geometry first,
  * then original contents and title, then geometry alone as a fallback.
+ * Signatures are matched by the stable ids stored in their NM entries.
  */
-function applySavedAnnotationChanges(
+async function applySavedAnnotationChanges(
   document: PDFDocument,
   plan: PagePlan,
   changes: SavedAnnotationChange[],
   pdfLib: typeof import('pdf-lib'),
   freeTextFont: PDFFont | null,
-): void {
+  signatureFonts: SignatureFonts,
+): Promise<void> {
   const { PDFArray, PDFDict, PDFHexString, PDFName, PDFRef } = pdfLib;
   const modified = PDFHexString.fromText(pdfDate(new Date()));
 
@@ -590,6 +1083,17 @@ function applySavedAnnotationChanges(
         .getPage(pageIndex)
         .node.lookupMaybe(PDFName.of('Annots'), PDFArray);
       if (!annots) continue;
+
+      if (change.kind === 'signature') {
+        await applySignatureSavedChange(
+          document,
+          annots,
+          change,
+          pdfLib,
+          signatureFonts,
+        );
+        continue;
+      }
 
       let targetIndex = -1;
       let targetDict: PDFDict | null = null;
@@ -1101,13 +1605,14 @@ function addTextEdits(
  * with their page when pages are reordered or duplicated. Coordinates are in
  * PDF user space and therefore unaffected by page rotation.
  */
-function addAnnotationDrafts(
+async function addAnnotationDrafts(
   document: PDFDocument,
   plan: PagePlan,
   drafts: AnnotationDraft[],
   pdfLib: typeof import('pdf-lib'),
   freeTextFont: PDFFont | null,
-): void {
+  signatureFonts: SignatureFonts,
+): Promise<void> {
   const { PDFHexString, PDFName, PDFNumber } = pdfLib;
   const pageIndexByKey = new Map(
     plan.map((entry, index) => [entry.key, index]),
@@ -1120,6 +1625,21 @@ function addAnnotationDrafts(
     if (pageIndex === undefined || !rect) continue;
 
     const page = document.getPage(pageIndex);
+
+    if (draft.kind === 'signature') {
+      if (draft.signature) {
+        await addSignatureDraft(
+          document,
+          page,
+          draft,
+          rect,
+          signatureFonts,
+          pdfLib,
+        );
+      }
+      continue;
+    }
+
     const [x, y, width, height] = rect;
     const right = x + width;
     const top = y + height;
@@ -1181,5 +1701,342 @@ function addAnnotationDrafts(
     }
 
     page.node.addAnnot(document.context.register(dict));
+  }
+}
+
+type ResolvedAppearance = {
+  stream: import('pdf-lib').PDFStream;
+  ref: PDFRef;
+};
+
+/** Resolve an annotation's normal appearance, including widget state dicts. */
+function resolveNormalAppearance(
+  document: PDFDocument,
+  dict: PDFDict,
+  pdfLib: typeof import('pdf-lib'),
+): ResolvedAppearance | null {
+  const { PDFDict, PDFName, PDFRef, PDFStream } = pdfLib;
+  const ap = dict.lookupMaybe(PDFName.of('AP'), PDFDict);
+  if (!ap) return null;
+  const n = ap.get(PDFName.of('N'));
+
+  const asStream = (value: unknown): ResolvedAppearance | null => {
+    if (value instanceof PDFRef) {
+      const stream = document.context.lookupMaybe(value, PDFStream);
+      return stream ? { stream, ref: value } : null;
+    }
+    if (value instanceof PDFStream) {
+      return { stream: value, ref: document.context.register(value) };
+    }
+    return null;
+  };
+
+  const direct = asStream(n);
+  if (direct) return direct;
+
+  if (n instanceof PDFDict) {
+    const keys = n.keys().map((key) => key.decodeText());
+    const ordered = ['Yes', 'On', ...keys.filter((key) => key !== 'Yes' && key !== 'On')];
+    for (const key of ordered) {
+      const entry = asStream(n.get(PDFName.of(key)));
+      if (entry) return entry;
+    }
+  }
+  return null;
+}
+
+function pdfColor(
+  dict: PDFDict,
+  pdfLib: typeof import('pdf-lib'),
+  fallback: [number, number, number],
+): [number, number, number] {
+  const { PDFArray, PDFName } = pdfLib;
+  const array = dict.lookupMaybe(PDFName.of('C'), PDFArray);
+  if (!array) return fallback;
+  const values = numbersOf(array, 0, array.size(), pdfLib);
+  if (!values || values.length === 0) return fallback;
+  if (values.length === 1) {
+    const [gray] = values;
+    return [gray, gray, gray];
+  }
+  if (values.length >= 4) {
+    const [c, m, y, k] = values;
+    return [(1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k)];
+  }
+  if (values.length >= 3) {
+    return [values[0], values[1], values[2]];
+  }
+  return fallback;
+}
+
+function fixed(value: number): string {
+  return value.toFixed(2);
+}
+
+/**
+ * Redraw markup, ink, and note annotations that have no appearance stream.
+ *
+ * NookEdit writes /AP for ink, text, and signatures only; highlights and
+ * notes are normally painted by the viewer overlay. Flattening must still
+ * leave their marks on the page once their annotation dictionaries are gone.
+ */
+function flattenFallbackCommands(
+  document: PDFDocument,
+  page: PDFPage,
+  dict: PDFDict,
+  subtype: string,
+  rect: PdfRect,
+  pdfLib: typeof import('pdf-lib'),
+): string[] | null {
+  const { PDFName, PDFNumber } = pdfLib;
+  const [x, y, width, height] = rect;
+  const commands: string[] = [];
+
+  if (subtype === 'Text') {
+    const [r, g, b] = pdfColor(dict, pdfLib, [0.95, 0.76, 0.31]);
+    commands.push(
+      'q',
+      `${fixed(r)} ${fixed(g)} ${fixed(b)} rg`,
+      `${fixed(Math.max(0.5, r * 0.55))} ${fixed(Math.max(0.5, g * 0.55))} ${fixed(
+        Math.max(0.5, b * 0.45),
+      )} RG`,
+      '1 w',
+      `${fixed(x)} ${fixed(y)} ${fixed(width)} ${fixed(height)} re`,
+      'B',
+      'Q',
+    );
+    return commands;
+  }
+
+  if (subtype === 'Ink') {
+    const paths = inkListsOf(dict, pdfLib);
+    if (paths.length === 0) return null;
+    const [r, g, b] = pdfColor(dict, pdfLib, [0.78, 0.57, 0.91]);
+    commands.push(
+      'q',
+      `${fixed(r)} ${fixed(g)} ${fixed(b)} RG`,
+      '2 w',
+      '1 J',
+      '1 j',
+    );
+    for (const path of paths) {
+      for (let index = 0; index + 1 < path.length; index += 2) {
+        commands.push(
+          `${fixed(path[index])} ${fixed(path[index + 1])} ${
+            index === 0 ? 'm' : 'l'
+          }`,
+        );
+      }
+      commands.push('S');
+    }
+    commands.push('Q');
+    return commands;
+  }
+
+  if (
+    subtype !== 'Highlight' &&
+    subtype !== 'Underline' &&
+    subtype !== 'StrikeOut' &&
+    subtype !== 'Squiggly'
+  ) {
+    return null;
+  }
+
+  const [r, g, b] = pdfColor(dict, pdfLib, [1, 0.84, 0.31]);
+  const quads = quadPointsOf(dict, pdfLib);
+  const boxes: PdfQuad[] =
+    quads.length > 0
+      ? quads
+      : [[x, y + height, x + width, y + height, x, y, x + width, y]];
+
+  if (subtype === 'Highlight') {
+    const ca = dict.lookupMaybe(PDFName.of('CA'), PDFNumber)?.asNumber();
+    const alpha = ca !== undefined && Number.isFinite(ca) ? ca : 0.45;
+    commands.push('q');
+    if (alpha < 0.999) {
+      const key = page.node.newExtGState(
+        'FlatAlpha',
+        document.context.obj({ ca: alpha, CA: alpha }),
+      );
+      commands.push(`/${key} gs`);
+    }
+    commands.push(`${fixed(r)} ${fixed(g)} ${fixed(b)} rg`);
+    for (const quad of boxes) {
+      const order = [0, 1, 3, 2];
+      const points = order.map((corner) => [
+        quad[corner * 2],
+        quad[corner * 2 + 1],
+      ]);
+      commands.push(
+        `${fixed(points[0][0])} ${fixed(points[0][1])} m`,
+        ...points
+          .slice(1)
+          .map(([px, py]) => `${fixed(px)} ${fixed(py)} l`),
+        'h',
+      );
+    }
+    commands.push('f', 'Q');
+    return commands;
+  }
+
+  commands.push('q', `${fixed(r)} ${fixed(g)} ${fixed(b)} RG`, '1 w', '1 J');
+  for (const quad of boxes) {
+    // Quad order is top-left, top-right, bottom-left, bottom-right.
+    const topLeft = [quad[0], quad[1]];
+    const topRight = [quad[2], quad[3]];
+    const bottomLeft = [quad[4], quad[5]];
+    const bottomRight = [quad[6], quad[7]];
+    if (subtype === 'Squiggly') {
+      const length = Math.hypot(
+        bottomRight[0] - bottomLeft[0],
+        bottomRight[1] - bottomLeft[1],
+      );
+      const steps = Math.max(2, Math.min(200, Math.round(length / 3)));
+      for (let step = 0; step <= steps; step += 1) {
+        const t = step / steps;
+        const px = bottomLeft[0] + (bottomRight[0] - bottomLeft[0]) * t;
+        const py =
+          bottomLeft[1] +
+          (bottomRight[1] - bottomLeft[1]) * t +
+          (step % 2 === 0 ? 0.8 : -0.8);
+        commands.push(`${fixed(px)} ${fixed(py)} ${step === 0 ? 'm' : 'l'}`);
+      }
+      commands.push('S');
+      continue;
+    }
+    if (subtype === 'StrikeOut') {
+      const yMid = (topLeft[1] + bottomLeft[1]) / 2;
+      const yMidRight = (topRight[1] + bottomRight[1]) / 2;
+      commands.push(
+        `${fixed(topLeft[0])} ${fixed(yMid)} m`,
+        `${fixed(topRight[0])} ${fixed(yMidRight)} l`,
+        'S',
+      );
+      continue;
+    }
+    commands.push(
+      `${fixed(bottomLeft[0])} ${fixed(bottomLeft[1])} m`,
+      `${fixed(bottomRight[0])} ${fixed(bottomRight[1])} l`,
+      'S',
+    );
+  }
+  commands.push('Q');
+  return commands;
+}
+
+/**
+ * Bake annotations and form fields into page content and drop annotation
+ * dictionaries.
+ *
+ * Used only for explicit "flatten on export" exports; the library copy keeps
+ * its annotations so it stays editable. Appearance streams are painted with
+ * their BBox mapped into the annotation Rect, matching how viewers draw them.
+ * Hidden NookEdit markers (text-edit and signature source) are silently
+ * removed instead of painted.
+ */
+async function flattenDocument(
+  document: PDFDocument,
+  pdfLib: typeof import('pdf-lib'),
+): Promise<void> {
+  const { PDFArray, PDFDict, PDFName, PDFNumber } = pdfLib;
+
+  const acroForm = document.catalog.lookupMaybe(
+    PDFName.of('AcroForm'),
+    PDFDict,
+  );
+  let flattenedForm = false;
+  if (acroForm) {
+    const fields = acroForm.lookupMaybe(PDFName.of('Fields'), PDFArray);
+    if (fields && fields.size() > 0) {
+      try {
+        document.getForm().flatten();
+        flattenedForm = true;
+      } catch (cause) {
+        console.warn('Could not flatten PDF form fields', cause);
+      }
+    }
+  }
+
+  for (const page of document.getPages()) {
+    const annots = page.node.lookupMaybe(PDFName.of('Annots'), PDFArray);
+    if (!annots || annots.size() === 0) continue;
+
+    const entries: unknown[] = [];
+    for (let index = 0; index < annots.size(); index += 1) {
+      entries.push(annots.get(index));
+    }
+
+    const commands: string[] = [];
+    for (const entry of entries) {
+      const dict = lookupAnnotDict(document, entry, pdfLib);
+      if (!dict) continue;
+
+      const subtype =
+        dict.lookupMaybe(PDFName.of('Subtype'), PDFName)?.decodeText() ?? '';
+      const flags =
+        dict.lookupMaybe(PDFName.of('F'), PDFNumber)?.asNumber() ?? 0;
+      // Hidden markers (and hidden annotations generally) are metadata only.
+      if ((flags & 2) !== 0) continue;
+      if (subtype === 'Popup' || subtype === 'Link') continue;
+
+      const rect = rectOf(dict, pdfLib);
+      const appearance = resolveNormalAppearance(document, dict, pdfLib);
+      const bbox =
+        appearance?.stream.dict.lookupMaybe(PDFName.of('BBox'), PDFArray) ??
+        null;
+      const bounds = bbox ? numbersOf(bbox, 0, 4, pdfLib) : null;
+
+      if (rect && appearance && bounds) {
+        const bx = Math.min(bounds[0], bounds[2]);
+        const by = Math.min(bounds[1], bounds[3]);
+        const bw = Math.abs(bounds[2] - bounds[0]);
+        const bh = Math.abs(bounds[3] - bounds[1]);
+        if (bw > 0 && bh > 0) {
+          const scaleX = rect[2] / bw;
+          const scaleY = rect[3] / bh;
+          const tx = rect[0] - bx * scaleX;
+          const ty = rect[1] - by * scaleY;
+          const key = page.node.newXObject('FlatAnnot', appearance.ref);
+          commands.push(
+            'q',
+            `${scaleX.toFixed(5)} 0 0 ${scaleY.toFixed(5)} ${tx.toFixed(2)} ${ty.toFixed(2)} cm`,
+            `/${key} Do`,
+            'Q',
+          );
+          continue;
+        }
+      }
+
+      if (rect) {
+        const fallback = flattenFallbackCommands(
+          document,
+          page,
+          dict,
+          subtype,
+          rect,
+          pdfLib,
+        );
+        if (fallback) commands.push(...fallback);
+      }
+    }
+
+    if (commands.length > 0) {
+      const content = document.context.stream(
+        ['q', ...commands, 'Q'].join('\n'),
+      );
+      page.node.addContentStream(document.context.register(content));
+    }
+    page.node.delete(PDFName.of('Annots'));
+  }
+
+  if (flattenedForm) {
+    const currentForm = document.catalog.lookupMaybe(
+      PDFName.of('AcroForm'),
+      PDFDict,
+    );
+    const fields = currentForm?.lookupMaybe(PDFName.of('Fields'), PDFArray);
+    if (!fields || fields.size() === 0) {
+      document.catalog.delete(PDFName.of('AcroForm'));
+    }
   }
 }

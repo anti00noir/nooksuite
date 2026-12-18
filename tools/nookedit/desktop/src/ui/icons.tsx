@@ -245,6 +245,22 @@ export function AnnotateIcon(props: IconProps) {
   );
 }
 
+export function SignatureIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M3 17c2.5 0 3.4-9 5-9 1.7 0 .8 8.5 3 8.5 1.6 0 1.8-6 3.3-6 1.5 0 .7 5 3 5 1.4 0 2.2-1.2 3.7-2.5M3 20h18" />
+    </Icon>
+  );
+}
+
+export function RedoIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M15 14l5-5-5-5M20 9H9a5 5 0 0 0-5 5v2" />
+    </Icon>
+  );
+}
+
 export function TextEditIcon(props: IconProps) {
   return (
     <Icon {...props}>
