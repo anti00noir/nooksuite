@@ -1,6 +1,6 @@
 # NookEdit PDF slices
 
-Last updated: 2026-12-18
+Last updated: 2026-12-19
 
 NookEdit's PDF work ships one slice at a time, one branch per slice, so each
 change can be reviewed, tested, and released without mixing unrelated PDF
@@ -27,7 +27,7 @@ minor version while it is in the `0.x` range, and is published with its own
 | # | Slice | Branch | Version | Status |
 | --- | --- | --- | --- | --- |
 | 1 | Signatures and annotation properties | `feat/pdf-signatures` | 0.2.0 | Released 2026-12-18 |
-| 2 | Interactive editing UX | `feat/pdf-editing-ux` | 0.3.0 | Planned |
+| 2 | Interactive editing UX | `feat/pdf-editing-ux` | 0.3.0 | Implemented, pending release |
 | 3 | Page operations and inline form filling | `feat/pdf-page-ops` | 0.4.0 | Planned |
 | 4 | True redaction | `feat/pdf-redaction` | 0.5.0 | Planned |
 | 5 | Encryption, certificate signatures, compression, metadata | `feat/pdf-security-metadata` | 0.6.0 | Later |
@@ -91,13 +91,79 @@ Tests for this slice:
   removes annotations while keeping typed text extractable and the library copy
   editable.
 
-### Slice 2 — Interactive editing UX (planned)
+### Slice 2 — Interactive editing UX (0.3.0, pending release)
 
-Unify selection and the properties bar, inline on-canvas typing, an explicit
-read/edit mode, document search, and one undo/redo stack across page, form,
-annotation, and text edits. Slice 1 intentionally starts annotation-only
-undo/redo and the selected-annotation bar; unifying them with page history is
-part of this slice.
+Implemented on `feat/pdf-editing-ux`. The viewer now separates reading from
+editing and gives text, annotations, forms, and page changes one selection
+model and one history stack.
+
+What ships:
+
+- **Explicit Read and Edit modes.** PDFs open in Read mode, where annotation
+  hit targets, resize handles, inline inputs, tool panels, page action buttons,
+  and editing controls are hidden or disabled. The toolbar's Read/Edit control
+  switches to Edit mode, which reveals Undo, Redo, Revert, Form, Annotate,
+  Sign, Edit text, and the page-grid rotate/move/duplicate/delete actions.
+- **Unified selection and properties bar.** Selecting any annotation or
+  editable text line shows one properties bar (`PdfPropertiesBar`). Annotation
+  selection shows contents, size, color, signature date, or delete controls as
+  appropriate; text-line selection shows the replacement text, the original
+  text when edited, Apply, Cancel, and Clear. Selecting one kind of object
+  clears the other.
+- **Inline on-canvas typing.** A selected text box gets an in-place textarea
+  (Enter commits, Shift+Enter inserts a newline, Escape cancels). With **Edit
+  text** open, clicking a horizontal line replaces it with an inline input
+  seeded from the current text; Enter or blur applies, Escape cancels, and the
+  same draft stays in sync with the properties bar. Focus moving from the
+  canvas input to the properties bar no longer dismisses the line or records
+  an unchanged edit.
+- **Document search.** **Find** on the PDF toolbar or `Ctrl+F` opens a search
+  bar. Queries search every page in the current plan order (including
+  reordered or duplicated pages) and unsaved text edits, case-insensitively,
+  as literal substrings. Matches are capped at 500, highlighted on the current
+  page with the active hit emphasized, and navigated with Next/Previous
+  buttons, Enter/Shift+Enter, or Escape to close. Search works in Read mode.
+- **One undo/redo stack.** Page-plan changes, form values, annotation drafts
+  and saved-annotation edits, and in-place text edits all record a
+  `PdfEditorSnapshot` into one `PdfHistory` (`lib/pdf-history.ts`). Consecutive
+  same-tag changes (typing in one annotation or text field, dragging, or
+  resizing) coalesce within 1200 ms; history keeps up to 100 steps. Undo,
+  Redo, and Revert are in the Edit toolbar, with `Ctrl+Z`, `Ctrl+Shift+Z`, and
+  `Ctrl+Y` (Cmd on macOS) outside typing targets. Saving, reverting, or
+  reopening the document clears history.
+
+Decisions:
+
+- Read mode is the default so opening a PDF cannot accidentally move, delete,
+  or type into anything; switching to Read discards an in-progress selection
+  and hides all edit surfaces.
+- History is stored as pure snapshot records rather than per-editor undo
+  stacks, so an undo always reverses the last change regardless of whether it
+  came from the page grid, a form field, an annotation, or a text line.
+  Restoring a snapshot replaces the page plan directly without consuming a
+  reducer history entry.
+- Search reads the pdf.js text layer for the planned pages rather than raw PDF
+  streams, so page order and unsaved text edits are reflected. Match
+  rectangles are proportioned across the line box because the text extractor
+  does not retain per-glyph positions.
+- Inline inputs commit on blur/Enter and keep the selection when the text is
+  unchanged; the old `PdfAnnotationBar` was removed in favor of the unified
+  properties bar, and `PdfTextPanel` now only reviews pending changes.
+
+Tests for this slice:
+
+- The Tauri/WebView2 headless run exercises `lib/pdf-history.ts` and
+  `lib/pdf-search.ts` against the 100-page fixture: recording page, form,
+  annotation, and text snapshots on one stack; four-step undo and redo;
+  same-tag coalescing versus a separate tag; dropping the redo branch after a
+  new change; replacing the page plan from a snapshot; searching the plan in
+  order; case-insensitive literal matching; the 500-hit cap and blank queries;
+  hiding an original line while finding its unsaved text edit; and following
+  an edit when its page moves. It reports `pdfEditing` and fails the run if
+  any check is false.
+- The existing headless checks for page operations, forms, annotations,
+  signatures, text edits, compose, and the desktop build and workspace tests
+  cover the save/export paths the unified history restores.
 
 ### Slice 3 — Page operations and inline form filling (planned)
 

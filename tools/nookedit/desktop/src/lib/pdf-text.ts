@@ -332,6 +332,50 @@ export async function readPageText(page: PDFPageProxy): Promise<PdfTextLine[]> {
   );
 }
 
+/**
+ * Overlay pending text edits on lines read from the page.
+ *
+ * Source lines a replacement covers are dropped and the replacement takes
+ * their place, widening its cover when the new text is longer so a later edit
+ * hides the earlier redraw too.
+ */
+export function applyTextEdits(
+  lines: PdfTextLine[],
+  edits: PdfTextEdit[],
+): PdfTextLine[] {
+  if (edits.length === 0) return lines;
+
+  const hidden = new Set<string>();
+  for (const line of lines) {
+    if (line.editId && edits.some((edit) => edit.id === line.editId)) {
+      hidden.add(line.key);
+    }
+    if (edits.some((edit) => edit.lineKey === line.key)) hidden.add(line.key);
+  }
+
+  const merged = lines.filter((line) => !hidden.has(line.key));
+  for (const edit of edits) {
+    merged.push({
+      key: edit.lineKey,
+      text: edit.text,
+      rect: [
+        edit.rect[0],
+        edit.rect[1],
+        Math.max(edit.rect[2], measureTextWidth(edit.text, edit.size)),
+        edit.rect[3],
+      ],
+      baseline: edit.baseline,
+      size: edit.size,
+      width: edit.width,
+      color: edit.color,
+      background: edit.background,
+      editId: edit.id,
+      before: edit.before,
+    });
+  }
+  return merged;
+}
+
 let measureContext: CanvasRenderingContext2D | null = null;
 
 /** Approximate the width of Helvetica text at a given PDF size. */

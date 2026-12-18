@@ -1673,6 +1673,26 @@ button.back {
   background: #fff;
 }
 
+.pdf-search-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pdf-search-hit {
+  position: absolute;
+  border-radius: 2px;
+  background: rgba(255, 208, 0, 0.38);
+  box-shadow: 0 0 0 1px rgba(180, 125, 0, 0.55);
+  mix-blend-mode: multiply;
+}
+
+.pdf-search-hit.is-active {
+  background: rgba(255, 122, 0, 0.55);
+  box-shadow: 0 0 0 2px rgba(210, 70, 0, 0.85);
+}
+
 .pdf-annotation-layer {
   position: absolute;
   inset: 0;
@@ -1684,6 +1704,11 @@ button.back {
   cursor: crosshair;
   pointer-events: auto;
   touch-action: none;
+}
+
+.pdf-annotation-layer.is-selecting {
+  cursor: default;
+  pointer-events: auto;
 }
 
 .pdf-annotation-svg {
@@ -1826,6 +1851,33 @@ button.back {
 
 .pdf-annotation-layer.is-selecting .pdf-annotation-note {
   cursor: grab;
+}
+
+.pdf-annotation-layer.is-readonly .pdf-annotation-note {
+  pointer-events: none;
+  cursor: default;
+}
+
+.pdf-annotation-inline-editor {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 3px 4px;
+  overflow: hidden;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  outline: none;
+  background: rgba(255, 255, 255, 0.97);
+  font-family: Helvetica, Arial, sans-serif;
+  line-height: 1.25;
+  box-shadow: 0 0 0 2px var(--accent-soft), 0 4px 14px rgba(0, 0, 0, 0.25);
+  resize: none;
+  pointer-events: auto;
+}
+
+.pdf-annotation-inline-editor:focus {
+  border-color: var(--accent);
 }
 
 .pdf-annotation-layer.is-selecting .pdf-annotation-note:active {
@@ -2071,6 +2123,27 @@ button.back {
   line-height: 1;
   pointer-events: none;
   font-family: Helvetica, Arial, sans-serif;
+}
+
+.pdf-text-line-input {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 4px;
+  border: 1px solid var(--accent);
+  border-radius: 2px;
+  outline: none;
+  background: #fff;
+  color: #111;
+  font-family: Helvetica, Arial, sans-serif;
+  line-height: 1.15;
+  box-shadow: 0 0 0 2px var(--accent-soft), 0 4px 14px rgba(0, 0, 0, 0.25);
+  pointer-events: auto;
+}
+
+.pdf-text-line-input::placeholder {
+  color: #8a9098;
 }
 
 .pdf-text-panel-scroll {
@@ -2683,6 +2756,75 @@ kbd {
   border-bottom: 1px solid var(--border);
   background: var(--surface-inset);
   font-size: 12px;
+}
+
+.pdf-properties-input {
+  flex: 1 1 160px;
+  min-width: 100px;
+}
+
+.pdf-annotation-bar input[type='color'] {
+  width: 28px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: none;
+}
+
+.pdf-properties-before {
+  max-width: 160px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pdf-properties-close {
+  padding: 2px 6px;
+}
+
+.pdf-search-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-inset);
+}
+
+.pdf-search-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+
+.pdf-search-input {
+  flex: 1 1 200px;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  outline: none;
+  background: var(--surface-sunken);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.pdf-search-input:focus {
+  border-color: var(--accent);
+}
+
+.pdf-search-status {
+  min-width: 72px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 .pdf-annotation-bar-kind {
