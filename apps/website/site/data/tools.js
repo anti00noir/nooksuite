@@ -83,7 +83,7 @@ export const tools = [
       },
       {
         label: 'NookSuite Helper (.exe)',
-        href: `${site.repo}/releases/download/nookedit-v0.1.0/nooksuite-host-setup.exe`,
+        href: `${site.repo}/releases/download/nookedit-v0.2.0/nooksuite-host-setup.exe`,
       },
       {
         label: 'Release notes',
@@ -115,7 +115,7 @@ export const tools = [
     summary:
       'A local-first document library for text, Markdown, PDF, images, and read-only office previews, with page operations, annotations, and in-place line edits.',
     status: { label: 'Alpha', tone: 'alpha' },
-    version: '0.1.0',
+    version: '0.2.0',
     releaseState: 'published',
     platforms: ['Windows'],
     requirements: ['Windows 10/11', 'WebView2 (installed if missing)'],
@@ -135,7 +135,7 @@ export const tools = [
       },
       {
         title: 'PDF work without a second app',
-        body: 'Rotate, reorder, duplicate, and delete pages; fill AcroForm fields; add notes, highlights, underline, strikeout, squiggly markup, ink, and resizable free-text boxes; then move, resize, edit, or delete saved annotations before saving.',
+        body: 'Rotate, reorder, duplicate, and delete pages; fill AcroForm fields; add notes, highlights, underline, strikeout, squiggly markup, ink, resizable free-text boxes, and typed, drawn, or uploaded signatures; then move, resize, edit, recolor, or delete saved annotations before saving. A properties bar and annotation undo/redo keep changes reversible, and flattening is an export option that leaves the library copy editable.',
       },
       {
         title: 'Line edits that reopen as one line',
@@ -149,24 +149,26 @@ export const tools = [
     limits: [
       'NookEdit is an alpha, and the tagged builds target Windows first.',
       'PDF text editing is line-level; paragraph and page reflow are not offered.',
-      'XFA forms and signature fields are not supported.',
+      'XFA forms and certificate signature fields are not supported; signatures added here are visual Stamp annotations.',
       'DOCX, ODT, and XLSX are read-only; export copies the original bytes.',
       'Duplicated pages show their form widgets and saved annotations on the first copy only.',
       'Free-text boxes use Helvetica; characters outside its WinAnsi set appear as ? in the page appearance while the stored comment keeps them.',
-      'Note geometry cannot be resized, and annotations cannot be rotated.',
+      'Note geometry cannot be resized, ink is move-only, and annotations cannot be rotated.',
+      'Flattened exports are final: annotation markers and form widgets are removed, so editing the flattened copy cannot recover them.',
+      'Saved reusable signatures live in the app config folder, not the shared library.',
     ],
     downloads: [
       {
-        label: 'Download NookEdit 0.1.0 (installer)',
-        href: `${site.repo}/releases/download/nookedit-v0.1.0/NookEdit_0.1.0_x64-setup.exe`,
+        label: 'Download NookEdit 0.2.0 (installer)',
+        href: `${site.repo}/releases/download/nookedit-v0.2.0/NookEdit_0.2.0_x64-setup.exe`,
       },
       {
         label: 'NookSuite Helper (.exe)',
-        href: `${site.repo}/releases/download/nookedit-v0.1.0/nooksuite-host-setup.exe`,
+        href: `${site.repo}/releases/download/nookedit-v0.2.0/nooksuite-host-setup.exe`,
       },
       {
         label: 'Release notes',
-        href: `${site.repo}/releases/tag/nookedit-v0.1.0`,
+        href: `${site.repo}/releases/tag/nookedit-v0.2.0`,
       },
     ],
     install: {

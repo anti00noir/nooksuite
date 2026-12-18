@@ -8,6 +8,30 @@
 
 export const releases = [
   {
+    id: 'nookedit-0.2.0',
+    tool: 'nookedit',
+    version: '0.2.0',
+    status: 'published',
+    publishedAt: '2026-12-18T21:36:46Z',
+    url: 'https://github.com/anti00noir/nooksuite/releases/tag/nookedit-v0.2.0',
+    summary:
+      'The signatures slice: typed, drawn, and uploaded signatures that stay editable, plus annotation properties, undo/redo, and flatten-on-export.',
+    items: [
+      'Type a signature in bundled Caveat, draw it, or upload a PNG/JPEG image, with an ink color and optional date stamp.',
+      'Signatures reopen as editable annotations and can be moved, resized, recolored, redated, edited, or deleted.',
+      'Saved reusable signatures live in the app config folder, not the shared library.',
+      'A selected-annotation properties bar and annotation undo/redo cover drafts and saved edits.',
+      'Flatten annotations and forms only on explicit export; the library copy keeps its editable annotations.',
+      'The installer still runs the bundled helper setup, and SHA-256 checksums are published with the unsigned build.',
+    ],
+    assets: [
+      { name: 'NookEdit_0.2.0_x64-setup.exe', href: 'https://github.com/anti00noir/nooksuite/releases/download/nookedit-v0.2.0/NookEdit_0.2.0_x64-setup.exe' },
+      { name: 'nooksuite-host-setup.exe', href: 'https://github.com/anti00noir/nooksuite/releases/download/nookedit-v0.2.0/nooksuite-host-setup.exe' },
+      { name: 'SHA256SUMS.txt', href: 'https://github.com/anti00noir/nooksuite/releases/download/nookedit-v0.2.0/SHA256SUMS.txt' },
+    ],
+    checksum: '72defc1d1baeef10f1290e92213bb6c959e8fbba0ae63c12130c8d2c1382ffbf',
+  },
+  {
     id: 'nookbin-0.2.1',
     tool: 'nookbin',
     version: '0.2.1',
