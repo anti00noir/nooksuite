@@ -83,6 +83,41 @@
           pdf-lib to restore field parent links, apply extra rotations, and
           write pending annotations and text edits.
         </p>
+        <p>
+          Export writes the same bytes without changing the library copy. An
+          optional flatten pass paints annotation appearances into page
+          content, flattens form fields, and removes annotation dictionaries
+          and hidden markers from that exported copy only.
+        </p>
+
+        <h3>Reading and editing are separate modes</h3>
+        <p>
+          PDFs open in Read mode, where annotation hit targets, resize handles,
+          inline inputs, tool panels, and page-grid actions are suppressed.
+          Edit mode reveals the editing toolbar and panels. The mode is
+          explicit so opening a document cannot move, delete, or type into
+          something by accident.
+        </p>
+
+        <h3>One selection model, one history</h3>
+        <p>
+          Selecting an annotation or a text line shows one shared properties
+          bar, and selecting one kind clears the other. Page-plan changes, form
+          values, annotation edits, and text edits all record a
+          <code>PdfEditorSnapshot</code> into one in-memory history.
+          Consecutive same-tag changes coalesce within 1200 ms, up to 100 steps
+          are kept, and saving, reverting, or reopening the PDF clears the
+          stack.
+        </p>
+
+        <h3>Search follows the page plan</h3>
+        <p>
+          Find (<code>Ctrl+F</code>) reads the pdf.js text layer for the planned
+          pages plus unsaved text edits, matches case-insensitive literal
+          substrings, and caps results at 500. Matches on the current page are
+          highlighted with rectangles estimated in proportion to each text
+          line, because the extractor does not retain per-glyph positions.
+        </p>
 
         <h3>Annotations are found by shape</h3>
         <p>
@@ -90,18 +125,21 @@
           therefore matches the PDF dictionary by subtype and geometry, using
           the original contents and title first and geometry alone as a
           fallback, then rewrites <code>Rect</code>, <code>QuadPoints</code>,
-          <code>InkList</code>, and the free-text appearance for moves and
-          resizes.
+          <code>InkList</code>, and the <code>FreeText</code> or signature
+          appearance for moves and resizes. Signatures are paired by their
+          stable <code>NM</code> ids and keep their hidden source markers.
         </p>
 
         <h3>Line edits leave one editable line</h3>
         <p>
-          Saving draws a rectangle filled with the line&rsquo;s sampled background
-          over the original text, draws the replacement at the same baseline
-          with Helvetica, and appends a hidden Stamp annotation whose
-          <code>/Contents</code> records the geometry and original text. On
-          reopen, that marker hides the covered source line and rebuilds one
-          editable replacement. There is no paragraph or page reflow.
+          Text edits can be typed inline on the page and stay in sync with the
+          properties bar. Saving draws a rectangle filled with the line&rsquo;s
+          sampled background over the original text, draws the replacement at
+          the same baseline with Helvetica, and appends a hidden Stamp
+          annotation whose <code>/Contents</code> records the geometry and
+          original text. On reopen, that marker hides the covered source line
+          and rebuilds one editable replacement. There is no paragraph or page
+          reflow.
         </p>
       </div>
     </section>
@@ -131,8 +169,9 @@
         The headless run launches a real WebView2 window, reads a report path
         from the environment, and exits after exercising the same commands the
         UI uses: import and export, library records, encoding round trips,
-        drafts, PDF page operations, forms, annotations, text edits, office
-        previews, and the HTML sandbox.
+        drafts, PDF page operations, forms, annotations, saved signatures and
+        flattening, text edits, the unified undo/redo stack and document
+        search, office previews, and the HTML sandbox.
       </p>
       <div class="table-wrap">
         <table class="data-table">
