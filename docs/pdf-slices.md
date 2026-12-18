@@ -26,13 +26,16 @@ minor version while it is in the `0.x` range, and is published with its own
 
 | # | Slice | Branch | Version | Status |
 | --- | --- | --- | --- | --- |
-| 1 | Signatures and annotation properties | `feat/pdf-signatures` | 0.2.0 | Merged in #19; release pending |
+| 1 | Signatures and annotation properties | `feat/pdf-signatures` | 0.2.0 | Released 2026-12-18 |
 | 2 | Interactive editing UX | `feat/pdf-editing-ux` | 0.3.0 | Planned |
 | 3 | Page operations and inline form filling | `feat/pdf-page-ops` | 0.4.0 | Planned |
 | 4 | True redaction | `feat/pdf-redaction` | 0.5.0 | Planned |
 | 5 | Encryption, certificate signatures, compression, metadata | `feat/pdf-security-metadata` | 0.6.0 | Later |
 
 ### Slice 1 — Signatures (NookEdit 0.2.0)
+
+Released 2026-12-18 as
+[`nookedit-v0.2.0`](https://github.com/anti00noir/nooksuite/releases/tag/nookedit-v0.2.0).
 
 What ships:
 
