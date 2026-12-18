@@ -1,6 +1,6 @@
 [package]
 name = "nookedit"
-version = "0.2.0"
+version = "0.3.0"
 description = "NookEdit native document app"
 authors = ["NookSuite"]
 edition = "2021"
