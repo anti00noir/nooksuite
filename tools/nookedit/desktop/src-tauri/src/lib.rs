@@ -1,6 +1,7 @@
 use nooksuite_library::drafts::{self, Draft};
 use nooksuite_library::library::{ImportOutcome, Library, LibrarySnapshot, Record};
 use nooksuite_library::settings::{self, Settings};
+use nooksuite_library::signatures::{self, SavedSignature};
 use nooksuite_library::text::{LineEnding, TextDocument, TextEncoding};
 use serde::Serialize;
 use std::fs;
@@ -301,6 +302,26 @@ fn list_drafts(app: tauri::AppHandle, library_id: String) -> Result<Vec<Draft>, 
     drafts::list_drafts(&drafts_dir(&app)?, &library_id)
 }
 
+/// Reusable signatures also live in the app config directory, never in the
+/// library, so every document can use the same saved signatures.
+#[tauri::command]
+fn list_saved_signatures(app: tauri::AppHandle) -> Result<Vec<SavedSignature>, String> {
+    signatures::list_signatures(&drafts_dir(&app)?)
+}
+
+#[tauri::command]
+fn save_signature(
+    app: tauri::AppHandle,
+    signature: SavedSignature,
+) -> Result<SavedSignature, String> {
+    signatures::save_signature(&drafts_dir(&app)?, &signature)
+}
+
+#[tauri::command]
+fn delete_signature(app: tauri::AppHandle, id: String) -> Result<(), String> {
+    signatures::delete_signature(&drafts_dir(&app)?, &id)
+}
+
 /// Set NOOKEDIT_HEADLESS_REPORT to run the checks on launch, write the results
 /// to that path, and exit. Used by scripts/run-headless.mjs so the library and
 /// PDF benchmark can run in WebView2 without a human clicking.
@@ -431,6 +452,9 @@ pub fn run() {
             read_draft,
             remove_draft,
             list_drafts,
+            list_saved_signatures,
+            save_signature,
+            delete_signature,
             headless_config,
             headless_library_check,
             save_report,

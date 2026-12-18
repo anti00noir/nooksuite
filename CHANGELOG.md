@@ -62,6 +62,38 @@ not auto-update.
 
 ## NookEdit
 
+### 0.2.0 — 2026-12-18
+
+The signatures slice of the PDF rollout. Signatures and annotation edits stay
+editable in the library, and flattening is an explicit export option.
+
+#### Added
+
+- PDF signatures: type a name in bundled Caveat (SIL OFL 1.1), draw with a
+  pointer or pen, or upload a PNG/JPEG image. Choose an ink color and an
+  optional date stamp.
+- Reusable saved signatures, stored in the app config directory rather than the
+  library, so every document can place them without adding files to the
+  library.
+- Signature annotations reopen as editable signatures: move, resize, recolor,
+  add or change the date, edit the typed name, or delete them, and the hidden
+  source marker follows along.
+- An annotation properties bar for the selected annotation, and annotation
+  undo/redo with coalesced drags, resizes, typing, and color changes.
+- **Flatten annotations and forms on export** in the PDF **More** menu.
+  It paints appearances into a copy; the library copy keeps editable
+  annotations. Flattened copies have no annotation dictionaries, hidden
+  markers, or interactive form widgets left.
+
+#### Known limits
+
+- Signature fields and cryptographic certificate signatures remain unsupported;
+  signatures added here are visual Stamp annotations.
+- Flattened exports are final: annotation source markers and form fields are
+  removed, so editing the flattened copy cannot recover them.
+- Saved signatures live only in this app's config folder, not in the shared
+  library.
+
 ### 0.1.0 — 2026-12-14
 
 First public alpha, targeting Windows. Builds are unsigned, so Windows may show

@@ -169,6 +169,25 @@ if (report.draftsError) {
   console.error(`draft check error: ${report.draftsError}`);
 }
 
+if (report.savedSignatures) {
+  const { saved, listed, removed } = report.savedSignatures;
+  console.log(
+    `saved signature check: saved=${saved} listed=${listed} removed=${removed}`,
+  );
+
+  if (!saved || !listed || !removed) {
+    process.exitCode = 1;
+    console.error('saved signature check failed');
+  }
+}
+
+if (report.savedSignaturesError) {
+  process.exitCode = 1;
+  console.error(
+    `saved signature check error: ${report.savedSignaturesError}`,
+  );
+}
+
 if (report.formats) {
   const {
     count,
@@ -547,6 +566,63 @@ if (report.pdfAnnotations) {
 
 if (report.pdfAnnotationsError) {
   console.error(`pdf annotations error: ${report.pdfAnnotationsError}`);
+}
+
+if (report.pdfSignatures) {
+  const {
+    typedSaved,
+    imageSaved,
+    markerIdsOk,
+    visibleStamps,
+    markerStamps,
+    flattened,
+    typedMoved,
+    typedRecolored,
+    typedDateChanged,
+    imageResized,
+    imageDeleted,
+    typedSurvivedDelete,
+    markersCleaned,
+    signatureFlattened,
+    signaturesSurvived,
+  } = report.pdfSignatures;
+  console.log(
+    `pdf signatures: typed=${typedSaved} image=${imageSaved} ` +
+      `markers=${markerIdsOk} stamps=${visibleStamps}/${markerStamps} ` +
+      `flattened=${flattened?.annotationsRemoved}/${flattened?.typedTextPainted}/` +
+      `${flattened?.imagePainted}/${flattened?.libraryStillEditable} ` +
+      `edited=${typedMoved}/${typedRecolored}/${typedDateChanged}/${imageResized} ` +
+      `deleted=${imageDeleted} typedKept=${typedSurvivedDelete} ` +
+      `markersCleaned=${markersCleaned} flatten=${signatureFlattened} ` +
+      `survived=${signaturesSurvived}`,
+  );
+
+  if (
+    !typedSaved ||
+    !imageSaved ||
+    !markerIdsOk ||
+    !flattened?.annotationsRemoved ||
+    !flattened?.typedTextPainted ||
+    !flattened?.imagePainted ||
+    !flattened?.libraryStillEditable ||
+    !typedMoved ||
+    !typedRecolored ||
+    !typedDateChanged ||
+    !imageResized ||
+    !imageDeleted ||
+    !typedSurvivedDelete ||
+    !markersCleaned ||
+    !signatureFlattened ||
+    !signaturesSurvived
+  ) {
+    process.exitCode = 1;
+    console.error('pdf signature check failed');
+  }
+}
+
+if (report.pdfSignaturesError) {
+  process.exitCode = 1;
+  console.error(`pdf signatures error: ${report.pdfSignaturesError}`);
 }
 
 if (report.pdfTextEdits) {

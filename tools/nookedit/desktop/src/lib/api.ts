@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 
 import type { Theme } from './theme';
+import type { SavedSignature } from './pdf-signatures';
 
 export type DocumentRecord = {
   id: string;
@@ -157,4 +158,10 @@ export const api = {
     invoke<void>('remove_draft', { libraryId, documentId }),
   listDrafts: (libraryId: string) =>
     invoke<Draft[]>('list_drafts', { libraryId }),
+  listSavedSignatures: () =>
+    invoke<SavedSignature[]>('list_saved_signatures'),
+  saveSignature: (signature: SavedSignature) =>
+    invoke<SavedSignature>('save_signature', { signature }),
+  deleteSignature: (id: string) =>
+    invoke<void>('delete_signature', { id }),
 };

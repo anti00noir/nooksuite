@@ -10,8 +10,10 @@
 //!
 //! `settings` persists the chosen library folder in the same `settings.json`
 //! the desktop app writes, so the host opens the library the user picked.
+//! `signatures` keeps reusable signatures in the app config directory.
 
 pub mod drafts;
 pub mod library;
 pub mod settings;
+pub mod signatures;
 pub mod text;

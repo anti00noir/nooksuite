@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { api, type HeadlessConfig } from './lib/api';
 import { describeError } from './lib/errors';
 import { hasOpenDialog, isTypingTarget } from './lib/keyboard';
+import type { SavedAnnotationChange } from './lib/pdf-pages';
 import {
   matchesLibraryFilter,
   matchesLibraryQuery,
@@ -115,6 +116,36 @@ export async function runHeadless(config: HeadlessConfig) {
     };
   } catch (error) {
     report.draftsError = describeError(error);
+  }
+
+  // Reusable signatures live in the app config directory and are available to
+  // every document. Save, list, and delete one over IPC.
+  try {
+    const id = `sig_headless_${Date.now().toString(36)}`;
+    const signature = {
+      id,
+      name: 'Headless signature',
+      source: {
+        type: 'typed' as const,
+        text: 'Ada Lovelace',
+        font: 'caveat' as const,
+        fontSize: 36,
+      },
+      color: '#1c3f94',
+      savedAt: new Date().toISOString(),
+    };
+    const saved = await api.saveSignature(signature);
+    const listed = await api.listSavedSignatures();
+    await api.deleteSignature(id);
+    const after = await api.listSavedSignatures();
+
+    report.savedSignatures = {
+      saved: saved.id === id && saved.source.type === 'typed',
+      listed: listed.some((item) => item.id === id && item.name === signature.name),
+      removed: !after.some((item) => item.id === id),
+    };
+  } catch (error) {
+    report.savedSignaturesError = describeError(error);
   }
 
   // Import the fixture through the UI's command, read it back as raw bytes,
@@ -395,6 +426,370 @@ export async function runHeadless(config: HeadlessConfig) {
       await edited.task.destroy();
     } catch (error) {
       report.pdfFormsError = describeError(error);
+    }
+  }
+
+  // Add a note and a highlight through the viewer helpers, then rotate and move
+  // the annotated page to prove both annotations and rotation follow the page.
+  if (config.pdfPath && config.libraryRoot) {
+    const root = config.libraryRoot;
+
+    try {
+      const outcome = await api.importDocuments(root, [config.pdfPath]);
+      const record = outcome.imported[0];
+      if (!record) {
+        throw new Error(outcome.errors[0] ?? 'The PDF fixture was not imported.');
+      }
+
+      const {
+        createSignatureDraft,
+        readPageAnnotations,
+        rectToViewport,
+        resizeRect,
+      } = await import('./lib/pdf-annotations');
+      const { buildEditedPdfBytes, identityPlan } = await import(
+        './lib/pdf-pages'
+      );
+      const { pdfjs } = await import('./lib/pdf');
+      const {
+        SIGNATURE_MARKER_TITLE,
+        SIGNATURE_TITLE,
+        parseSignatureMarker,
+      } = await import('./lib/pdf-signatures');
+
+      const openPdf = async (data?: Uint8Array) => {
+        const source =
+          data ??
+          new Uint8Array(await api.readDocumentBytes(root, record.id));
+        const task = pdfjs.getDocument({ data: source.slice() });
+        return { task, pdf: await task.promise };
+      };
+      const rectsMatch = (
+        left: number[] | undefined,
+        right: number[] | undefined,
+        tolerance = 0.75,
+      ) =>
+        !!left &&
+        !!right &&
+        left.length === 4 &&
+        right.length === 4 &&
+        left.every(
+          (value, index) => Math.abs(value - right[index]) <= tolerance,
+        );
+
+      const first = await openPdf();
+      const plan = identityPlan(first.pdf.numPages);
+
+      const typedDraft = createSignatureDraft(
+        'sig-typed',
+        plan[0].key,
+        0,
+        [120, 640],
+        {
+          type: 'typed',
+          text: 'Ada Lovelace',
+          font: 'caveat',
+          fontSize: 36,
+        },
+        '#1c3f94',
+        '2026-12-18',
+      );
+      const imageCanvas = document.createElement('canvas');
+      imageCanvas.width = 60;
+      imageCanvas.height = 24;
+      const imageContext = imageCanvas.getContext('2d');
+      if (!imageContext) throw new Error('No 2D canvas context.');
+      imageContext.fillStyle = '#1f2227';
+      imageContext.fillRect(8, 8, 44, 4);
+      const imageDraft = createSignatureDraft(
+        'sig-image',
+        plan[0].key,
+        0,
+        [400, 640],
+        {
+          type: 'image',
+          dataUrl: imageCanvas.toDataURL('image/png'),
+          width: 60,
+          height: 24,
+        },
+        '#1f2227',
+      );
+
+      const firstBytes = await buildEditedPdfBytes(
+        first.pdf,
+        plan,
+        first.pdf.numPages,
+        false,
+        [typedDraft, imageDraft],
+      );
+      await first.task.destroy();
+      await api.saveDocumentBytes(root, record.id, firstBytes);
+
+      const saved = await openPdf();
+      const savedAnnotations = await readPageAnnotations(saved.pdf);
+      const typedSaved = savedAnnotations.find(
+        (item) => item.kind === 'signature' && item.signature?.type === 'typed',
+      );
+      const imageSaved = savedAnnotations.find(
+        (item) => item.kind === 'signature' && item.signature?.type === 'image',
+      );
+      const savedPage = await saved.pdf.getPage(1);
+      const rawAnnots = await savedPage.getAnnotations();
+      const rawStamps = rawAnnots.filter((item) => item.subtype === 'Stamp');
+      const visibleStamps = rawStamps.filter(
+        (item) => item.titleObj?.str === SIGNATURE_TITLE,
+      );
+      const markerStamps = rawStamps.filter(
+        (item) => item.titleObj?.str === SIGNATURE_MARKER_TITLE,
+      );
+      const markerIds = markerStamps
+        .map((item) =>
+          parseSignatureMarker(item.contentsObj?.str ?? item.contents),
+        )
+        .map((marker) => marker?.id)
+        .filter(Boolean);
+      const typedSavedSource = typedSaved?.signature;
+      const typedSavedOk =
+        !!typedSaved &&
+        typedSaved.page === 0 &&
+        typedSaved.contents === 'Ada Lovelace' &&
+        typedSaved.color.toLowerCase() === '#1c3f94' &&
+        typedSaved.signatureDate === '2026-12-18' &&
+        typedSavedSource?.type === 'typed' &&
+        typedSavedSource.text === 'Ada Lovelace' &&
+        typedSavedSource.font === 'caveat' &&
+        typedSavedSource.fontSize === 36 &&
+        rectsMatch(typedSaved.rects[0], typedDraft.rects[0]);
+      const imageSavedSource = imageSaved?.signature;
+      const imageDraftSource = imageDraft.signature;
+      const imageSavedOk =
+        !!imageSaved &&
+        imageSaved.page === 0 &&
+        imageSaved.contents === 'Signature image' &&
+        !imageSaved.signatureDate &&
+        imageSavedSource?.type === 'image' &&
+        imageDraftSource?.type === 'image' &&
+        imageSavedSource.dataUrl === imageDraftSource.dataUrl &&
+        imageSavedSource.width === 60 &&
+        imageSavedSource.height === 24 &&
+        rectsMatch(imageSaved.rects[0], imageDraft.rects[0]);
+      const markerIdsOk =
+        visibleStamps.length === 2 &&
+        markerStamps.length === 2 &&
+        markerIds.includes('sig-typed') &&
+        markerIds.includes('sig-image');
+
+      // Flatten an exported copy. The library document stays editable.
+      const flattenedBytes = await buildEditedPdfBytes(
+        saved.pdf,
+        plan,
+        saved.pdf.numPages,
+        false,
+        [],
+        [],
+        [],
+        true,
+      );
+      const flattened = await openPdf(flattenedBytes);
+      const flatPage = await flattened.pdf.getPage(1);
+      const flatAnnots = await flatPage.getAnnotations();
+      const flatText = await flatPage.getTextContent();
+      const flatTextHasSignature = flatText.items.some(
+        (item) => 'str' in item && item.str.includes('Ada Lovelace'),
+      );
+      const flatOpList = await flatPage.getOperatorList();
+      let flatFormPaints = 0;
+      for (const fn of flatOpList.fnArray) {
+        if (fn === pdfjs.OPS.paintFormXObjectBegin) flatFormPaints += 1;
+      }
+      const flattenedReport = {
+        annotationsRemoved: flatAnnots.length === 0,
+        typedTextPainted: flatTextHasSignature,
+        imagePainted: flatFormPaints >= 2,
+        libraryStillEditable:
+          (await readPageAnnotations(saved.pdf)).filter(
+            (item) => item.kind === 'signature',
+          ).length === 2,
+      };
+      await flattened.task.destroy();
+
+      // Move and recolor the typed signature, resize the image signature.
+      let resizedImage: ReturnType<typeof resizeRect> | null = null;
+      if (imageSaved && imageSaved.rects.length === 1) {
+        const savedViewport = savedPage.getViewport({ scale: 1 });
+        const box = rectToViewport(savedViewport, imageSaved.rects[0]);
+        resizedImage = resizeRect(
+          savedViewport,
+          imageSaved.rects,
+          { x: box.left, y: box.top },
+          1.25,
+          1.15,
+        );
+      }
+      const changes: SavedAnnotationChange[] = [];
+      if (typedSaved) {
+        changes.push({
+          id: typedSaved.id,
+          page: typedSaved.page,
+          kind: typedSaved.kind,
+          rects: typedSaved.rects,
+          quads: typedSaved.quads,
+          contents: typedSaved.contents,
+          title: typedSaved.title,
+          deleted: false,
+          nextContents: typedSaved.contents,
+          move: { dx: 24, dy: -32 },
+          color: '#0f172a',
+          signatureDate: '2026-12-19',
+        });
+      }
+      if (imageSaved && resizedImage) {
+        changes.push({
+          id: imageSaved.id,
+          page: imageSaved.page,
+          kind: imageSaved.kind,
+          rects: imageSaved.rects,
+          quads: imageSaved.quads,
+          contents: imageSaved.contents,
+          title: imageSaved.title,
+          deleted: false,
+          nextContents: imageSaved.contents,
+          geometry: resizedImage,
+        });
+      }
+      const changedBytes = await buildEditedPdfBytes(
+        saved.pdf,
+        plan,
+        saved.pdf.numPages,
+        false,
+        [],
+        changes,
+      );
+      await saved.task.destroy();
+      await api.saveDocumentBytes(root, record.id, changedBytes);
+
+      const changed = await openPdf();
+      const changedAnnotations = await readPageAnnotations(changed.pdf);
+      const typedChanged = changedAnnotations.find(
+        (item) => item.kind === 'signature' && item.signature?.type === 'typed',
+      );
+      const imageChanged = changedAnnotations.find(
+        (item) => item.kind === 'signature' && item.signature?.type === 'image',
+      );
+      const typedMoved =
+        !!typedChanged &&
+        !!typedSaved &&
+        rectsMatch(
+          typedChanged.rects[0],
+          [
+            typedSaved.rects[0][0] + 24,
+            typedSaved.rects[0][1] - 32,
+            typedSaved.rects[0][2],
+            typedSaved.rects[0][3],
+          ],
+          1.5,
+        );
+      const typedRecolored =
+        typedChanged?.color.toLowerCase() === '#0f172a';
+      const typedDateChanged =
+        typedChanged?.signatureDate === '2026-12-19';
+      const imageResized =
+        !!imageChanged &&
+        !!resizedImage &&
+        rectsMatch(imageChanged.rects[0], resizedImage.rects[0], 0.75);
+
+      // Delete the image signature; its hidden marker must go too.
+      let imageDeleted = false;
+      let typedSurvivedDelete = false;
+      let markersCleaned = false;
+      if (imageChanged) {
+        const deletedBytes = await buildEditedPdfBytes(
+          changed.pdf,
+          identityPlan(changed.pdf.numPages),
+          changed.pdf.numPages,
+          false,
+          [],
+          [
+            {
+              id: imageChanged.id,
+              page: imageChanged.page,
+              kind: imageChanged.kind,
+              rects: imageChanged.rects,
+              quads: imageChanged.quads,
+              contents: imageChanged.contents,
+              title: imageChanged.title,
+              deleted: true,
+              nextContents: imageChanged.contents,
+            },
+          ],
+        );
+        await changed.task.destroy();
+        await api.saveDocumentBytes(root, record.id, deletedBytes);
+
+        const after = await openPdf();
+        const afterAnnotations = await readPageAnnotations(after.pdf);
+        imageDeleted = !afterAnnotations.some(
+          (item) =>
+            item.kind === 'signature' && item.signature?.type === 'image',
+        );
+        typedSurvivedDelete = afterAnnotations.some(
+          (item) =>
+            item.kind === 'signature' &&
+            item.signature?.type === 'typed' &&
+            item.contents === 'Ada Lovelace',
+        );
+        const afterStamps = (await (await after.pdf.getPage(1)).getAnnotations()).filter(
+          (item) => item.subtype === 'Stamp',
+        );
+        markersCleaned =
+          afterStamps.filter(
+            (item) => item.titleObj?.str === SIGNATURE_MARKER_TITLE,
+          ).length === 1 &&
+          afterStamps.filter(
+            (item) => item.titleObj?.str === SIGNATURE_TITLE,
+          ).length === 1;
+        await after.task.destroy();
+      } else {
+        await changed.task.destroy();
+      }
+
+      const signatureFlattened =
+        flattenedReport.annotationsRemoved &&
+        flattenedReport.typedTextPainted &&
+        flattenedReport.imagePainted &&
+        flattenedReport.libraryStillEditable;
+      const signaturesSurvived =
+        typedSavedOk &&
+        imageSavedOk &&
+        markerIdsOk &&
+        flattenedReport.libraryStillEditable &&
+        typedMoved &&
+        typedRecolored &&
+        typedDateChanged &&
+        imageResized &&
+        imageDeleted &&
+        typedSurvivedDelete &&
+        markersCleaned;
+
+      report.pdfSignatures = {
+        typedSaved: typedSavedOk,
+        imageSaved: imageSavedOk,
+        markerIdsOk,
+        visibleStamps: visibleStamps.length,
+        markerStamps: markerStamps.length,
+        flattened: flattenedReport,
+        typedMoved,
+        typedRecolored,
+        typedDateChanged,
+        imageResized,
+        imageDeleted,
+        typedSurvivedDelete,
+        markersCleaned,
+        signatureFlattened,
+        signaturesSurvived,
+      };
+    } catch (error) {
+      report.pdfSignaturesError = describeError(error);
     }
   }
 

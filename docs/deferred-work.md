@@ -1,6 +1,6 @@
 # Deferred work
 
-Last updated: 2026-12-14
+Last updated: 2026-12-18
 
 The NookEdit UI/UX rollout (foundation, shared shell, library workspace, and
 keyboard/navigation polish) is complete. This file records the work that was
@@ -21,22 +21,31 @@ intentionally deferred or remains a known limitation.
   replacements use Helvetica and shrink to the original width down to 4 pt, and
   re-saving an edited line adds another cover/redraw layer. Paragraph and page
   reflow are not offered.
-- **Forms.** XFA forms and signature fields are not supported.
+- **Forms.** XFA forms and cryptographic signature fields are not supported.
 - **New annotations.** Sticky notes, text markup (highlight, underline,
-  strikeout, and squiggly), ink, and free-text boxes are created, and all can
-  carry a comment. Replies and other annotation types are not created.
+  strikeout, and squiggly), ink, free-text boxes, and visual signatures are
+  created. Signatures can be typed in bundled Caveat, drawn, or uploaded as
+  PNG/JPEG, with a color and optional date stamp; saved reusable signatures live
+  in the app config directory, not the library. Replies, certificate
+  signatures, and other annotation types are not created.
 - **Free-text appearance.** Text boxes use Helvetica and a chosen point size
   (6–72 pt, default 12 pt). Characters outside its WinAnsi set appear as `?` in
   the page appearance; the stored comment keeps the original characters.
-- **Saved annotations.** Existing notes, text markup, ink, and text boxes are
-  read and displayed, note text and annotation comments can be edited,
-  annotations can be dragged to move, text markup and text boxes can be resized
-  from their corners, and saved annotations can be deleted. Note geometry cannot
-  be resized, ink is move-only, and annotation rotation cannot be changed.
+- **Saved annotations.** Existing notes, text markup, ink, text boxes, and
+  signatures are read and displayed, note and text-box contents and annotation
+  comments can be edited, annotations can be dragged to move, text markup, text
+  boxes, and signatures can be resized from their corners, signature colors and
+  dates can be changed, and saved annotations can be deleted. Note geometry
+  cannot be resized, ink is move-only, and annotation rotation cannot be
+  changed.
+- **Flatten on export.** The PDF **More** menu can flatten annotations and form
+  fields into the exported copy only; the library copy stays editable. A
+  flattened copy is final, hidden edit/source markers and widgets are removed,
+  and its appearance is no longer reversible in NookEdit.
 - **Duplicated pages.** Widgets and already-saved annotations appear on the
   first copy only, even though both copies are in the rewritten PDF.
 - **Page-tree rebuilds.** Page edits rebuild through pdf.js `extractPages()`.
-  Catalog features it does not copy can be lost, and flattening is not offered.
+  Catalog features it does not copy can be lost.
 
 ### Format preview limits
 
