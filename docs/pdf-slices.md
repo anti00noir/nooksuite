@@ -12,7 +12,7 @@ minor version while it is in the `0.x` range, and is published with its own
 
 | # | Slice | Branch | Version | Status |
 | --- | --- | --- | --- | --- |
-| 1 | Signatures and annotation properties | `feat/pdf-signatures` | 0.2.0 | Implemented, in review |
+| 1 | Signatures and annotation properties | `feat/pdf-signatures` | 0.2.0 | Implemented for 0.2.0 |
 | 2 | Interactive editing UX | planned | — | Planned |
 | 3 | Page operations and inline form filling | planned | — | Planned |
 | 4 | True redaction | planned | — | Planned |
