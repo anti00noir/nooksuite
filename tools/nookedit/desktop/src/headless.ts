@@ -1527,6 +1527,270 @@ export async function runHeadless(config: HeadlessConfig) {
     }
   }
 
+  // Exercise the unified undo/redo stack and document search helpers used by
+  // read/edit mode, inline typing, and searching edited text.
+  if (config.pdfPath && config.libraryRoot) {
+    const root = config.libraryRoot;
+
+    try {
+      const outcome = await api.importDocuments(root, [config.pdfPath]);
+      const record = outcome.imported[0];
+      if (!record) {
+        throw new Error(outcome.errors[0] ?? 'The PDF fixture was not imported.');
+      }
+
+      const {
+        EMPTY_ANNOTATION_EDITOR_STATE,
+        EMPTY_PDF_HISTORY,
+        recordPdfHistory,
+        redoPdfHistory,
+        undoPdfHistory,
+      } = await import('./lib/pdf-history');
+      const {
+        findTextMatches,
+        searchLines,
+        searchPdfText,
+      } = await import('./lib/pdf-search');
+      const { identityPlan, planReducer } = await import('./lib/pdf-pages');
+      const { applyTextEdits, readPageText } = await import('./lib/pdf-text');
+      const { pdfjs } = await import('./lib/pdf');
+
+      const bytes = new Uint8Array(
+        await api.readDocumentBytes(root, record.id),
+      );
+      const task = pdfjs.getDocument({ data: bytes.slice() });
+      const pdf = await task.promise;
+      const plan = identityPlan(pdf.numPages);
+
+      const pageLines = await readPageText(await pdf.getPage(1));
+      const sourceLine = pageLines.find((line) =>
+        line.text.includes('Line 1:'),
+      );
+      if (!sourceLine) {
+        throw new Error('The PDF fixture has no editable first text line.');
+      }
+
+      const edit = {
+        id: 'headless-search-edit',
+        lineKey: sourceLine.key,
+        entryKey: plan[0].key,
+        page: 0,
+        rect: sourceLine.rect,
+        baseline: sourceLine.baseline,
+        size: sourceLine.size,
+        width: sourceLine.width,
+        before: sourceLine.text,
+        text: 'Headless searchable replacement',
+        color: '#111111',
+        background: '#ffffff',
+      };
+
+      type Snapshot = import('./lib/pdf-history').PdfEditorSnapshot;
+      type History = import('./lib/pdf-history').PdfHistory;
+
+      const base: Snapshot = {
+        plan,
+        formValues: {},
+        annotations: EMPTY_ANNOTATION_EDITOR_STATE,
+        textEdits: [],
+      };
+      const rotatedPlan = planReducer(
+        { plan, history: [] },
+        { type: 'rotate', index: 0, delta: 90 },
+      ).plan;
+      const rotated: Snapshot = { ...base, plan: rotatedPlan };
+      const formed: Snapshot = {
+        ...rotated,
+        formValues: { 'field-1': 'Ada Lovelace' },
+      };
+      const annotated: Snapshot = {
+        ...formed,
+        annotations: {
+          ...EMPTY_ANNOTATION_EDITOR_STATE,
+          savedEdits: { 'annotation-1': 'Edited comment' },
+        },
+      };
+      const edited: Snapshot = { ...annotated, textEdits: [edit] };
+
+      // Record page, form, annotation, and text states on one stack.
+      let history: History = EMPTY_PDF_HISTORY;
+      history = recordPdfHistory(history, base, null, 1000);
+      history = recordPdfHistory(history, rotated, null, 2000);
+      history = recordPdfHistory(history, formed, null, 3000);
+      history = recordPdfHistory(history, annotated, null, 4000);
+
+      // Same-tag changes inside the window collapse; a different tag does not.
+      let coalescedHistory = recordPdfHistory(
+        EMPTY_PDF_HISTORY,
+        base,
+        null,
+        100,
+      );
+      coalescedHistory = recordPdfHistory(
+        coalescedHistory,
+        rotated,
+        'edit:annotation-1',
+        1000,
+      );
+      coalescedHistory = recordPdfHistory(
+        coalescedHistory,
+        formed,
+        'edit:annotation-1',
+        1800,
+      );
+      const coalesced = coalescedHistory.past.length === 2;
+      const separateTag =
+        recordPdfHistory(coalescedHistory, annotated, 'edit:other', 1900).past
+          .length === 3;
+
+      let current: Snapshot = edited;
+      const undone: Snapshot[] = [];
+      for (let index = 0; index < 4; index += 1) {
+        const step = undoPdfHistory(history, current);
+        if (!step) throw new Error('The unified undo stack ran out early.');
+        history = step.history;
+        current = step.snapshot;
+        undone.push(current);
+      }
+      const unifiedUndo =
+        undone[0].textEdits.length === 0 &&
+        undone[0].annotations.savedEdits['annotation-1'] === 'Edited comment' &&
+        undone[1].formValues['field-1'] === 'Ada Lovelace' &&
+        Object.keys(undone[1].annotations.savedEdits).length === 0 &&
+        undone[2].plan[0].rotation === 90 &&
+        undone[2].formValues['field-1'] === undefined &&
+        undone[3].plan[0].rotation === 0 &&
+        undone[3].plan === plan;
+      const undoExhausted = undoPdfHistory(history, current) === null;
+
+      const redone: Snapshot[] = [];
+      for (let index = 0; index < 4; index += 1) {
+        const step = redoPdfHistory(history, current, 5000 + index);
+        if (!step) throw new Error('The unified redo stack ran out early.');
+        history = step.history;
+        current = step.snapshot;
+        redone.push(current);
+      }
+      const unifiedRedo =
+        redone[3] === edited &&
+        redone[3].textEdits.length === 1 &&
+        history.past.length === 4 &&
+        history.future.length === 0;
+
+      // Recording after an undo drops the redo branch.
+      const undoneOnce = undoPdfHistory(history, current);
+      if (!undoneOnce) throw new Error('Undo after redo returned nothing.');
+      const branched = recordPdfHistory(
+        undoneOnce.history,
+        formed,
+        null,
+        9000,
+      );
+      const redoCleared = branched.future.length === 0;
+
+      const replaced = planReducer(
+        { plan: rotatedPlan, history: [] },
+        { type: 'replace', plan },
+      );
+      const planReplace = replaced.plan === plan;
+
+      // Search the real fixture, including an unsaved edit and a moved page.
+      const baseline = await searchPdfText(pdf, plan, [], 'line 1:');
+      const hitsPage = baseline[0];
+      const baselineOk =
+        baseline.length === plan.length &&
+        baseline.every(
+          (hit, index) =>
+            hit.planIndex === index &&
+            hit.page === index &&
+            hit.entryKey === plan[index].key,
+        ) &&
+        !!hitsPage &&
+        hitsPage.matchStart === 0 &&
+        hitsPage.matchLength === 'Line 1:'.length &&
+        hitsPage.rect[2] > 0 &&
+        hitsPage.rect[0] >= sourceLine.rect[0] - 0.01 &&
+        hitsPage.rect[0] + hitsPage.rect[2] <=
+          sourceLine.rect[0] + sourceLine.rect[2] + 0.01;
+
+      const capped = await searchPdfText(pdf, plan, [], 'quick', 5);
+      const emptyHits = await searchPdfText(pdf, plan, [], '   ');
+      const repeated = findTextMatches('Alpha alpha ALPHA', 'alpha');
+      const searchLimit =
+        capped.length === 5 &&
+        emptyHits.length === 0 &&
+        repeated.join(',') === '0,6,12';
+
+      const editedLines = applyTextEdits(pageLines, [edit]);
+      const target = {
+        planIndex: 0,
+        page: 0,
+        entryKey: plan[0].key,
+      };
+      const pageAfterEdit = searchLines(editedLines, 'Line 1:', target);
+      const pageReplacement = searchLines(
+        editedLines,
+        'searchable replacement',
+        target,
+      );
+      const searchEdits =
+        pageAfterEdit.length === 0 &&
+        pageReplacement.length === 1 &&
+        pageReplacement[0].lineKey === edit.lineKey &&
+        pageReplacement[0].matchStart === edit.text.indexOf(
+          'searchable replacement',
+        );
+
+      const replacementHits = await searchPdfText(
+        pdf,
+        plan,
+        [edit],
+        'searchable replacement',
+      );
+      const moved = planReducer(
+        { plan, history: [] },
+        { type: 'move', index: 0, delta: plan.length - 1 },
+      );
+      const lastIndex = moved.plan.length - 1;
+      const movedEdit = {
+        ...edit,
+        entryKey: moved.plan[lastIndex].key,
+      };
+      const movedHits = await searchPdfText(
+        pdf,
+        moved.plan,
+        [movedEdit],
+        'searchable replacement',
+      );
+      const searchPlan =
+        replacementHits.length === 1 &&
+        replacementHits[0].planIndex === 0 &&
+        replacementHits[0].entryKey === plan[0].key &&
+        movedHits.length === 1 &&
+        movedHits[0].planIndex === lastIndex &&
+        movedHits[0].page === 0 &&
+        movedHits[0].entryKey === moved.plan[lastIndex].key;
+
+      await task.destroy();
+
+      report.pdfEditing = {
+        unifiedUndo,
+        unifiedRedo,
+        undoExhausted,
+        coalesced,
+        separateTag,
+        redoCleared,
+        planReplace,
+        baselineOk,
+        searchLimit,
+        searchEdits,
+        searchPlan,
+      };
+    } catch (error) {
+      report.pdfEditingError = describeError(error);
+    }
+  }
+
   // Split a fixture into two parts, import one through the raw-bytes command,
   // then merge the parts back and count pages with pdf.js.
   if (config.pdfPath && config.libraryRoot) {

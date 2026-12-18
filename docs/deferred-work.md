@@ -1,6 +1,6 @@
 # Deferred work
 
-Last updated: 2026-12-18
+Last updated: 2026-12-19
 
 The NookEdit UI/UX rollout (foundation, shared shell, library workspace, and
 keyboard/navigation polish) is complete. This file records the work that was
@@ -42,6 +42,14 @@ intentionally deferred or remains a known limitation.
   fields into the exported copy only; the library copy stays editable. A
   flattened copy is final, hidden edit/source markers and widgets are removed,
   and its appearance is no longer reversible in NookEdit.
+- **Document search.** Search covers the pdf.js text layer of the planned
+  pages (including unsaved text edits) case-insensitively as literal
+  substrings. It does not OCR scanned image-only PDFs, does not support regular
+  expressions or whole-word matching, caps results at 500 matches per query,
+  and highlights matches by proportioning the match across its text line.
+- **Undo/redo.** The unified history is in memory, holds at most 100 steps,
+  coalesces consecutive same-tag typing, drags, and resizes within 1200 ms,
+  and is cleared by saving, reverting, or reopening the PDF.
 - **Duplicated pages.** Widgets and already-saved annotations appear on the
   first copy only, even though both copies are in the rewritten PDF.
 - **Page-tree rebuilds.** Page edits rebuild through pdf.js `extractPages()`.

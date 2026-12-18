@@ -236,18 +236,36 @@ than another branch in the viewer.
   edited, any saved annotation deleted, drafts or saved annotations dragged to
   move on their page, and saved text markup, text boxes, or signatures resized
   from their corners; signature color and date can also be changed, and text
-  box size can be changed from the properties bar. Because pdf.js annotation
-  ids are not stable, the save pass finds the
+  box size can be changed from the unified properties bar. Because pdf.js
+  annotation ids are not stable, the save pass finds the
   matching PDF dictionary by subtype and geometry, using the original contents
   and title first and geometry alone as a fallback, then rewrites `Rect`,
   `QuadPoints`, `InkList`, and the `FreeText` or signature appearance for moves
   and resizes; signatures are matched by their `NM` ids and their hidden marker
-  is rewritten or removed with them. Annotation changes record snapshots in the
-  viewer for undo/redo (up to 100 steps, coalescing repeated drags, resizes,
-  typing, and color edits), and saving or reverting clears that history.
+  is rewritten or removed with them. The viewer opens in an explicit Read mode
+  that suppresses annotation hit targets, resize handles, inline inputs, tool
+  panels, and page-grid actions; Edit mode reveals them. Selecting an
+  annotation or a text line shows one shared properties bar, and selecting one
+  kind clears the other. A selected text box gets an inline textarea (Enter
+  commits, Shift+Enter inserts a newline, Escape cancels). Page-plan changes,
+  form values, annotation parameters, and text edits all record a
+  `PdfEditorSnapshot` into one pure-function history (`lib/pdf-history.ts`):
+  consecutive same-tag changes coalesce within 1200 ms, up to 100 steps are
+  kept, and saving, reverting, or reopening clears the stack. Undo/redo is
+  available from the Edit toolbar and via `Ctrl+Z`/`Ctrl+Shift+Z`/`Ctrl+Y`
+  outside typing targets. Restoring a snapshot replaces the page plan through
+  the reducer's `replace` action without recording another history step.
+  Document search (`lib/pdf-search.ts`) runs in either mode from the toolbar or
+  `Ctrl+F`: it searches every planned page in order plus unsaved text edits,
+  case-insensitively as a literal substring, caps results at 500, navigates
+  between hits, and draws approximate highlight rectangles over the current
+  page.
   Text editing works one line at a time: pdf.js `getTextContent()` supplies each
   line's baseline and size, and the viewer groups nearby horizontal runs into a
-  line. Saving draws a rectangle filled with the line's background over the
+  line. A selected line becomes an inline replacement input that stays in sync
+  with the properties bar; Enter or blur applies and Escape cancels, while an
+  unchanged draft keeps the selection without recording history. Saving draws
+  a rectangle filled with the line's background over the
   original text, draws the replacement at the same baseline with Helvetica
   (shrinking it to the original width when needed), and appends a hidden Stamp
   annotation whose `/Contents` JSON records the geometry and original text. On
@@ -320,8 +338,9 @@ read back and shown, saved note text and annotation comments can be edited,
 any saved annotation deleted, annotations dragged to move, and text markup,
 text boxes, or signatures resized from their corners. Signature color and date
 can be changed, and note geometry cannot be resized, ink is move-only, and
-annotations cannot be rotated. The selected-annotation properties bar and
-annotation undo/redo cover drafts and saved edits alike; flattening annotations
+annotations cannot be rotated. The unified properties bar covers annotations
+and text-line editing, and one undo/redo stack covers page, form, annotation,
+and text changes with coalesced repeated edits; flattening annotations
 and form fields is offered only on explicit export and never changes the
 library copy.
 Text editing changes one existing horizontal line at a time, preserving its
@@ -334,6 +353,10 @@ the old text and appends a redraw plus a hidden marker, re-saving an edited line
 adds another layer and grows the file. Free-text appearances use Helvetica at
 the point size chosen in the panel (6–72 pt, default 12 pt), so characters
 outside its WinAnsi set are drawn as `?` while the stored comment keeps them.
+Document search reads pdf.js text lines on the planned pages, not raw PDF
+streams or OCR, so scanned image-only pages have no matches. It is a
+case-insensitive literal substring search capped at 500 hits, and match
+rectangles are estimated in proportion to the text-line box.
 Replies and other annotation types are not created. XFA forms and
 cryptographic signature fields are not supported. When a page is duplicated,
 its widgets and its already-saved annotations are presented on the first copy

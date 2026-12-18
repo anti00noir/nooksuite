@@ -54,24 +54,30 @@ fallback used by NookBin.
      to the normal editor; edits still save through the same encoding and
      line-ending pipeline. Tables render the first 1,000 rows and 60 columns;
      Raw shows the rest.
-   - PDFs open in a canvas viewer with page navigation, zoom, fit-width, and
-     fit-page. The Pages view shows thumbnails and lets you rotate, reorder,
-     duplicate, and delete pages, with Undo and Revert. The Form panel fills
-     text, checkbox, radio, and dropdown widgets. The Annotations panel lists
-     notes, text markup, ink, and text boxes; the Note tool places a comment, the
-     Highlight, Underline, Strikeout, and Squiggly tools mark a dragged area, the
-     Draw tool records freehand strokes, the Text box tool places a resizable
-     box whose text is typed in the panel and whose size can be set from 6 to
-     72 pt (12 pt by default), saved note text and annotation comments can be
-     edited, annotations can be dragged to move them, text markup and text boxes
-     can be resized from their corner handles, and saved annotations can be
-     deleted. The Edit text panel changes an existing line
-     in place: click the line, type the replacement, and the save covers the old
-     text and redraws the new line at the same position and size. There is no
-     reflow. Save rewrites the PDF; Export writes the edited
-     copy without changing the library. **Split** creates new library documents
-     from the current pages, either one per page or one range, and leaves the
-     original untouched.
+   - PDFs open in a canvas viewer in **Read** mode with page navigation, zoom,
+     fit-width, and fit-page; switch the toolbar's Read/Edit control to **Edit**
+     for page edits, forms, annotations, and text editing. The Pages view shows
+     thumbnails and lets you rotate, reorder, duplicate, and delete pages, with
+     Undo, Redo, and Revert. The Form panel fills text, checkbox, radio, and
+     dropdown widgets. The Annotations panel lists notes, text markup, ink,
+     text boxes, and signatures; the Note tool places a comment, the Highlight,
+     Underline, Strikeout, and Squiggly tools mark a dragged area, the Draw tool
+     records freehand strokes, the Text box tool places a resizable box whose
+     text is typed in the panel or directly on the page and whose size can be
+     set from 6 to 72 pt (12 pt by default), saved note text and annotation
+     comments can be edited, annotations can be dragged to move them, text
+     markup, text boxes, and signatures can be resized from their corner
+     handles, and saved annotations can be deleted. Selecting an annotation or
+     a text line shows one shared properties bar. The Edit text panel changes
+     an existing line in place: click the line, type the replacement inline or
+     in the properties bar, and the save covers the old text and redraws the new
+     line at the same position and size. There is no reflow. **Find** or
+     `Ctrl+F` searches every page in the current page order (including unsaved
+     text edits) with highlighted matches and next/previous navigation. One
+     undo/redo stack covers page, form, annotation, and text changes. Save
+     rewrites the PDF; Export writes the edited copy without changing the
+     library. **Split** creates new library documents from the current pages,
+     either one per page or one range, and leaves the original untouched.
    - Images show inline with rotate-left, rotate-right, and horizontal/vertical
      flip controls. Transforms are a preview: Export writes a new file in the
      original format (or PNG when the canvas cannot encode it) and the library
@@ -106,7 +112,9 @@ library header or the **More** menu in a document, to see the shortcut list.
   `Enter` opens the focused row, and `Esc` clears the search, filters, or
   selection in that order.
 - **Documents** — `Ctrl+S` saves and `Ctrl+Shift+S` exports a copy. In the PDF
-  viewer, `←`/`→` and `Page Up`/`Page Down` change pages.
+  viewer, `←`/`→` and `Page Up`/`Page Down` change pages, `Ctrl+F` opens Find,
+  and in Edit mode `Ctrl+Z`, `Ctrl+Shift+Z`, and `Ctrl+Y` undo and redo
+  (outside text fields).
 - **Dialogs** — `Esc` closes a dialog or menu without applying it.
 
 On macOS, use `Cmd` in place of `Ctrl`.
@@ -233,6 +241,11 @@ The script also sets `NOOKEDIT_HEADLESS_LIBRARY_ROOT` and
 - edits an existing PDF text line, reloads the saved PDF to confirm the marker,
   redraw, and hidden original, edits that line again, and moves its page to
   confirm the text edit follows,
+- records page, form, annotation, and text snapshots on the unified undo/redo
+  stack, checks four-step undo/redo, same-tag coalescing, separate tags, redo
+  branch clearing, and plan replacement, then searches the 100-page fixture
+  (including an unsaved text edit and a moved page) for ordered matches,
+  case-insensitive literal matching, the 500-hit cap, and blank queries,
 - splits the PDF fixture into a single page and a two-page part, imports one part
   through the raw-bytes command, merges both parts, and counts the pages,
 - renders generated DOCX, ODT, and XLSX fixtures and checks the text, lists,
@@ -287,13 +300,18 @@ npm run spike:headless -- --debug          # force the debug build
   `src/HtmlPreview.tsx` and `src/lib/html.ts` — the sandboxed HTML preview and
   its CSP injection; `src/CsvTable.tsx` and `src/lib/csv.ts` — the read-only
   CSV/TSV table and its delimiter-aware parser.
-- `src/PdfViewer.tsx` — pdf.js canvas viewer, thumbnail page editor, form
-  state, annotations, and in-place text editing; `src/PdfFormPanel.tsx` —
-  page-grouped form controls; `src/PdfAnnotationPanel.tsx` — annotation list and
-  tools; `src/PdfTextPanel.tsx` — selected-line text editor;
+- `src/PdfViewer.tsx` — pdf.js canvas viewer with Read/Edit mode, thumbnail page
+  editor, form state, annotations, inline text editing, search, and the unified
+  history wiring; `src/PdfFormPanel.tsx` — page-grouped form controls;
+  `src/PdfAnnotationPanel.tsx` — annotation list and tools;
+  `src/PdfPropertiesBar.tsx` — shared properties bar for a selected annotation
+  or text line; `src/PdfSearchBar.tsx` — document search controls;
+  `src/PdfTextPanel.tsx` — read-only review of pending text edits;
   `src/PdfSplitDialog.tsx` — split mode and range picker;
   `src/PdfMergeDialog.tsx` — library PDF picker and ordering;
   `src/lib/pdf-pages.ts` — page-plan reducer and the pdf.js save/extract path;
+  `src/lib/pdf-history.ts` — snapshot recording, coalescing, undo, and redo;
+  `src/lib/pdf-search.ts` — planned-page text search and match rectangles;
   `src/lib/pdf-text.ts` — text-line grouping, marker parsing, fit, and color
   sampling;
   `src/lib/pdf-compose.ts` — merge/split byte builders (pdf-lib loaded on

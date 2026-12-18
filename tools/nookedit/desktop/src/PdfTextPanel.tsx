@@ -1,38 +1,33 @@
-import { Button } from './ui';
 import type { PdfTextEdit, PdfTextLine } from './lib/pdf-text';
 
 type Props = {
   selected: PdfTextLine | null;
   edit: PdfTextEdit | undefined;
-  value: string;
   edits: PdfTextEdit[];
   busy: boolean;
-  onChange: (value: string) => void;
-  onApply: () => void;
-  onCancel: () => void;
   onRevert: (edit: PdfTextEdit) => void;
   onClose: () => void;
 };
 
+/**
+ * Sidebar for reviewing in-place text changes. Typing happens on the page or
+ * in the shared properties bar; this lists what will be written on save.
+ */
 export function PdfTextPanel({
   selected,
   edit,
-  value,
   edits,
   busy,
-  onChange,
-  onApply,
-  onCancel,
   onRevert,
   onClose,
 }: Props) {
   return (
     <aside
       className="pdf-annotation-panel pdf-text-panel"
-      aria-label="PDF text editing"
+      aria-label="PDF text changes"
     >
       <header className="pdf-annotation-header">
-        <h2>Edit text</h2>
+        <h2>Text changes</h2>
         <button
           type="button"
           className="ghost pdf-annotation-close"
@@ -40,27 +35,21 @@ export function PdfTextPanel({
           aria-label="Close text editing"
           title="Close text editing"
         >
-          ✕
+          ×
         </button>
       </header>
 
       <div className="pdf-annotation-tools-block">
         <p className="pdf-annotation-hint">
-          Click a line on the page to change it. The line is redrawn in place;
-          longer text shrinks to fit. The original text stays under a cover in
-          the saved PDF.
+          Click a line on the page and type directly, or use the properties
+          bar. The line is redrawn in place; longer text shrinks to fit. The
+          original text stays under a cover in the saved PDF.
         </p>
       </div>
 
       <div className="pdf-text-panel-scroll">
         {selected ? (
-          <form
-            className="pdf-text-form"
-            onSubmit={(event) => {
-              event.preventDefault();
-              onApply();
-            }}
-          >
+          <div className="pdf-text-form">
             <div className="pdf-text-heading">
               <span>Selected line</span>
               {edit && <span className="pdf-annotation-draft">Unsaved</span>}
@@ -71,31 +60,11 @@ export function PdfTextPanel({
             <p className="pdf-text-original" title={selected.text}>
               {selected.text || 'Empty line'}
             </p>
-            <label className="pdf-text-label" htmlFor="pdf-text-input">
-              Replacement
-            </label>
-            <input
-              id="pdf-text-input"
-              className="pdf-text-input"
-              value={value}
-              onChange={(event) => onChange(event.target.value)}
-              placeholder="Type the new line"
-              autoFocus
-              disabled={busy}
-            />
-            <div className="pdf-text-actions">
-              <Button variant="primary" onClick={onApply} disabled={busy}>
-                Apply
-              </Button>
-              <Button
-                variant="ghost"
-                onClick={onCancel}
-                disabled={busy}
-              >
-                Cancel
-              </Button>
-            </div>
-          </form>
+            <p className="pdf-annotation-hint">
+              Type the replacement on the page or in the properties bar, then
+              press Enter to apply.
+            </p>
+          </div>
         ) : (
           <p className="pdf-annotation-empty">
             Pick a line on the page to edit its text. Rotated and vertical text
@@ -122,7 +91,7 @@ export function PdfTextPanel({
                   title="Discard this unsaved text edit"
                   disabled={busy}
                 >
-                  ✕
+                  ×
                 </button>
               </div>
             ))}

@@ -113,6 +113,7 @@ export type PlanState = {
 
 export type PlanAction =
   | { type: 'reset'; pageCount: number }
+  | { type: 'replace'; plan: PagePlan }
   | { type: 'rotate'; index: number; delta: number }
   | { type: 'move'; index: number; delta: number }
   | { type: 'duplicate'; index: number }
@@ -168,6 +169,9 @@ export function planReducer(state: PlanState, action: PlanAction): PlanState {
   switch (action.type) {
     case 'reset':
       return { plan: identityPlan(action.pageCount), history: [] };
+
+    case 'replace':
+      return { plan: action.plan, history: state.history };
 
     case 'undo': {
       const previous = state.history[state.history.length - 1];

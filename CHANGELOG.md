@@ -62,6 +62,48 @@ not auto-update.
 
 ## NookEdit
 
+### 0.3.0 — 2026-12-19
+
+The interactive editing UX slice. PDFs open in an explicit Read mode, and
+editing text, annotations, forms, and pages shares one selection model and
+one undo/redo stack.
+
+#### Added
+
+- **Read and Edit modes** for the PDF viewer. Read mode hides editing tools,
+  hit targets, handles, inline inputs, and page-grid actions; Edit mode reveals
+  the editing toolbar and panels. PDFs open in Read mode.
+- **One properties bar** for the selected annotation or text line, replacing
+  the annotation-only bar. It exposes contents, size, color, signature date,
+  delete, and text-line Apply/Cancel/Clear controls in one place.
+- **Inline on-canvas typing.** Selected text boxes get an in-place textarea
+  (Enter commits, Shift+Enter adds a newline, Escape cancels), and selected
+  text lines get an inline replacement input that stays in sync with the
+  properties bar.
+- **Document search** with **Find** or `Ctrl+F`: case-insensitive literal
+  substring matching over the current page plan and unsaved text edits, with
+  on-page highlights, next/previous navigation, and a 500-match cap.
+- **Unified undo/redo** across page operations, form values, annotation edits,
+  and in-place text edits, with coalescing for repeated typing, drags, and
+  resizes, up to 100 steps. `Ctrl+Z`, `Ctrl+Shift+Z`, and `Ctrl+Y` work in Edit
+  mode outside text fields.
+
+#### Changed
+
+- Saving, reverting, or reopening a PDF clears the shared history; selecting
+  an annotation or text line clears the other selection.
+- Unchanged annotation or text edits no longer create history entries, so
+  moving focus between an inline input and the properties bar does not add
+  undo steps.
+
+#### Known limits
+
+- Search reads the PDF text layer for the planned pages; it does not OCR
+  scanned image-only pages, supports literal substrings only, caps results at
+  500 matches, and highlights match rectangles proportionally within a line.
+- History is in memory and cleared by saving, reverting, or reopening, and
+  keeps at most 100 steps.
+
 ### 0.2.0 — 2026-12-18
 
 The signatures slice of the PDF rollout. Signatures and annotation edits stay

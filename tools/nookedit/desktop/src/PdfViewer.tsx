@@ -19,9 +19,10 @@ import type {
   RenderTask,
 } from 'pdfjs-dist';
 
-import { PdfAnnotationBar } from './PdfAnnotationBar';
 import { PdfAnnotationPanel } from './PdfAnnotationPanel';
 import { PdfFormPanel } from './PdfFormPanel';
+import { PdfPropertiesBar } from './PdfPropertiesBar';
+import { PdfSearchBar } from './PdfSearchBar';
 import { PdfSplitDialog } from './PdfSplitDialog';
 import { PdfTextPanel } from './PdfTextPanel';
 import { SignatureDialog } from './SignatureDialog';
@@ -40,6 +41,7 @@ import {
   GridIcon,
   RedoIcon,
   RevertIcon,
+  SearchIcon,
   SignatureIcon,
   SinglePageIcon,
   SplitIcon,
@@ -92,6 +94,7 @@ import {
 import {
   applyFormChanges,
   applyFormValue,
+  applyFormValues,
   cloneFormValues,
   formValuesEqual,
   formValuesOf,
@@ -101,14 +104,26 @@ import {
   type FormValue,
 } from './lib/pdf-forms';
 import {
+  EMPTY_PDF_HISTORY,
+  redoPdfHistory,
+  recordPdfHistory,
+  undoPdfHistory,
+  type AnnotationMove,
+  type PdfEditorSnapshot,
+  type PdfHistory,
+} from './lib/pdf-history';
+import {
   buildEditedPdfBytes,
   isIdentityPlan,
   pageRotation,
   planReducer,
   type PageEntry,
+  type PlanAction,
   type SavedAnnotationChange,
 } from './lib/pdf-pages';
+import { searchPdfText, type PdfSearchHit } from './lib/pdf-search';
 import {
+  applyTextEdits,
   fitTextSize,
   measureTextWidth,
   readPageText,
@@ -125,8 +140,6 @@ const MAX_SCALE = 4;
 const PAGE_PADDING = 2;
 const THUMB_MAX_WIDTH = 132;
 const THUMB_MAX_HEIGHT = 176;
-
-type AnnotationMove = { dx: number; dy: number };
 
 function hasMove(move: AnnotationMove | undefined): move is AnnotationMove {
   return !!move && (Math.abs(move.dx) > 0.01 || Math.abs(move.dy) > 0.01);
@@ -165,34 +178,6 @@ export type PdfViewerHandle = {
   isDirty: () => boolean;
   save: () => Promise<boolean>;
   buildBytes: (flatten?: boolean) => Promise<Uint8Array>;
-};
-
-type AnnotationSnapshot = {
-  drafts: AnnotationDraft[];
-  savedEdits: Record<string, string>;
-  savedMoves: Record<string, AnnotationMove>;
-  savedGeometry: Record<string, PdfGeometry>;
-  savedFontSizes: Record<string, number>;
-  removedSaved: string[];
-  savedColors: Record<string, string>;
-  savedDates: Record<string, string | null>;
-};
-
-type AnnotationHistoryEntry = {
-  snapshot: AnnotationSnapshot;
-  tag: string | null;
-  at: number;
-};
-
-const EMPTY_ANNOTATION_SNAPSHOT: AnnotationSnapshot = {
-  drafts: [],
-  savedEdits: {},
-  savedMoves: {},
-  savedGeometry: {},
-  savedFontSizes: {},
-  removedSaved: [],
-  savedColors: {},
-  savedDates: {},
 };
 
 type Props = {
@@ -268,12 +253,13 @@ export function PdfViewer({
     color: string;
     date?: string;
   } | null>(null);
-  const [annotationHistory, setAnnotationHistory] = useState<
-    AnnotationHistoryEntry[]
-  >([]);
-  const [annotationFuture, setAnnotationFuture] = useState<
-    AnnotationSnapshot[]
-  >([]);
+  const [viewMode, setViewMode] = useState<'read' | 'edit'>('read');
+  const [history, setHistory] = useState<PdfHistory>(EMPTY_PDF_HISTORY);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<PdfSearchHit[]>([]);
+  const [searchIndex, setSearchIndex] = useState(-1);
+  const [searchBusy, setSearchBusy] = useState(false);
   const [tool, setTool] = useState<AnnotationTool>('select');
   const [textSize, setTextSize] = useState(TEXT_FONT_SIZE);
   const [showAnnotations, setShowAnnotations] = useState(false);
@@ -293,26 +279,28 @@ export function PdfViewer({
   const taskRef = useRef<PDFDocumentLoadingTask | null>(null);
   const annotationCounter = useRef(0);
   const textEditCounter = useRef(0);
-  const annotationHistoryRef = useRef<AnnotationHistoryEntry[]>([]);
-  const annotationFutureRef = useRef<AnnotationSnapshot[]>([]);
-  const annotationLastTagRef = useRef<{ tag: string; at: number } | null>(
-    null,
-  );
-  const annotationSnapshotRef = useRef<AnnotationSnapshot>(
-    EMPTY_ANNOTATION_SNAPSHOT,
-  );
-  annotationSnapshotRef.current = {
-    drafts,
-    savedEdits,
-    savedMoves,
-    savedGeometry,
-    savedFontSizes,
-    removedSaved,
-    savedColors,
-    savedDates,
-  };
+  const historyRef = useRef<PdfHistory>(EMPTY_PDF_HISTORY);
+  const editorSnapshotRef = useRef<PdfEditorSnapshot | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchRunRef = useRef(0);
+  const skipTextCommitRef = useRef(false);
 
   const plan = planState.plan;
+  editorSnapshotRef.current = {
+    plan,
+    formValues,
+    annotations: {
+      drafts,
+      savedEdits,
+      savedMoves,
+      savedGeometry,
+      savedFontSizes,
+      removedSaved,
+      savedColors,
+      savedDates,
+    },
+    textEdits,
+  };
   const planDirty = !isIdentityPlan(plan, sourcePageCount);
   const formDirty = !formValuesEqual(formValues, savedFormValues);
   const savedChanges = useMemo<SavedAnnotationChange[]>(() => {
@@ -532,40 +520,8 @@ export function PdfViewer({
 
   const currentTextLines = useMemo(() => {
     if (!entry || textEntryKey !== entry.key) return [];
-
     const edits = textEdits.filter((edit) => edit.entryKey === entry.key);
-    const hidden = new Set<string>();
-    for (const line of textLines) {
-      if (line.editId && edits.some((edit) => edit.id === line.editId)) {
-        hidden.add(line.key);
-      }
-      if (edits.some((edit) => edit.lineKey === line.key)) hidden.add(line.key);
-    }
-
-    const lines = textLines.filter((line) => !hidden.has(line.key));
-    for (const edit of edits) {
-      lines.push({
-        key: edit.lineKey,
-        text: edit.text,
-        // Widen the overlay to the redrawn text so the preview and next edit
-        // cover everything the save will draw.
-        rect: [
-          edit.rect[0],
-          edit.rect[1],
-          Math.max(edit.rect[2], measureTextWidth(edit.text, edit.size)),
-          edit.rect[3],
-        ],
-        baseline: edit.baseline,
-        size: edit.size,
-        width: edit.width,
-        color: edit.color,
-        background: edit.background,
-        editId: edit.id,
-        before: edit.before,
-      });
-    }
-
-    return lines;
+    return applyTextEdits(textLines, edits);
   }, [entry, textEntryKey, textLines, textEdits]);
 
   const selectedTextLine = useMemo(
@@ -610,7 +566,12 @@ export function PdfViewer({
     setSavedDates({});
     setSignatureOpen(false);
     setPendingSignature(null);
-    clearAnnotationHistory();
+    clearHistory();
+    setViewMode('read');
+    setSearchOpen(false);
+    setSearchQuery('');
+    setSearchResults([]);
+    setSearchIndex(-1);
     setTool('select');
     setTextSize(TEXT_FONT_SIZE);
     setSelectedId(null);
@@ -715,6 +676,18 @@ export function PdfViewer({
       setSelectedId(null);
     }
   }, [displayAnnotations, selectedId]);
+
+  useEffect(() => {
+    if (
+      selectedTextKey &&
+      entry &&
+      textEntryKey === entry.key &&
+      !currentTextLines.some((line) => line.key === selectedTextKey)
+    ) {
+      setSelectedTextKey(null);
+      setTextDraft('');
+    }
+  }, [currentTextLines, entry, selectedTextKey, textEntryKey]);
 
   useEffect(() => {
     if (tool !== 'signature') setPendingSignature(null);
@@ -955,12 +928,14 @@ export function PdfViewer({
       setRemovedSaved([]);
       setSavedColors({});
       setSavedDates({});
-      clearAnnotationHistory();
+      clearHistory();
       setSelectedId(null);
       setTool('select');
       setTextEdits([]);
       setSelectedTextKey(null);
       setTextDraft('');
+      setSearchResults([]);
+      setSearchIndex(-1);
       dispatch({ type: 'reset', pageCount: plan.length });
       setVersion((value) => value + 1);
       return true;
@@ -1060,6 +1035,13 @@ export function PdfViewer({
     function onKeyDown(event: KeyboardEvent) {
       if (hasOpenDialog()) return;
 
+      const mod = event.ctrlKey || event.metaKey;
+      if (mod && !event.altKey && event.key.toLowerCase() === 'f') {
+        event.preventDefault();
+        openSearch();
+        return;
+      }
+
       const target = event.target as HTMLElement | null;
       if (
         target &&
@@ -1068,6 +1050,27 @@ export function PdfViewer({
           target.isContentEditable)
       ) {
         return;
+      }
+
+      if (event.key === 'Escape' && searchOpen) {
+        event.preventDefault();
+        closeSearch();
+        return;
+      }
+
+      if (viewMode === 'edit' && mod && !event.altKey) {
+        const key = event.key.toLowerCase();
+        if (key === 'z') {
+          event.preventDefault();
+          if (event.shiftKey) redo();
+          else undo();
+          return;
+        }
+        if (key === 'y') {
+          event.preventDefault();
+          redo();
+          return;
+        }
       }
 
       if (mode !== 'single') return;
@@ -1083,7 +1086,7 @@ export function PdfViewer({
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [pageNumber, pageCount, mode]);
+  }, [pageNumber, pageCount, mode, searchOpen, viewMode, busy]);
 
   function zoomBy(factor: number) {
     setFit('none');
@@ -1096,89 +1099,78 @@ export function PdfViewer({
   }
 
   function changeFormValue(field: FormField, value: FormValue) {
-    if (!pdf) return;
+    if (!pdf || busy || viewMode !== 'edit') return;
+    pushHistory(`form:${field.key}`);
     setFormValues((values) => ({ ...values, [field.key]: value }));
     applyFormValue(pdf, field, value);
   }
 
-  function setAnnotationHistoryEntries(entries: AnnotationHistoryEntry[]) {
-    annotationHistoryRef.current = entries;
-    setAnnotationHistory(entries);
+  function setHistoryState(next: PdfHistory) {
+    historyRef.current = next;
+    setHistory(next);
   }
 
-  function setAnnotationFutureEntries(entries: AnnotationSnapshot[]) {
-    annotationFutureRef.current = entries;
-    setAnnotationFuture(entries);
-  }
-
-  function clearAnnotationHistory() {
-    annotationLastTagRef.current = null;
-    setAnnotationHistoryEntries([]);
-    setAnnotationFutureEntries([]);
+  function clearHistory() {
+    setHistoryState(EMPTY_PDF_HISTORY);
   }
 
   /**
-   * Record the annotation state before a change. Consecutive changes with the
-   * same tag (a drag, a resize, typing) collapse into one undo step.
+   * Record the editor state before a change. Page order/rotation, form
+   * values, annotation edits, and text edits share this one stack. Tagged
+   * changes (typing, dragging, resizing) collapse into one undo step.
    */
-  function pushAnnotationHistory(tag: string | null) {
-    const now = Date.now();
-    const last = annotationLastTagRef.current;
-    if (tag && last && last.tag === tag && now - last.at < 1200) {
-      last.at = now;
-      return;
+  function pushHistory(tag: string | null) {
+    const snapshot = editorSnapshotRef.current;
+    if (!snapshot) return;
+    setHistoryState(recordPdfHistory(historyRef.current, snapshot, tag));
+  }
+
+  function changePlan(action: PlanAction) {
+    if (busy || viewMode !== 'edit') return;
+    pushHistory(null);
+    dispatch(action);
+  }
+
+  function restoreSnapshot(snapshot: PdfEditorSnapshot) {
+    dispatch({ type: 'replace', plan: snapshot.plan });
+    setFormValues(cloneFormValues(snapshot.formValues));
+    if (pdf) {
+      resetFormValues(pdf, fields);
+      applyFormValues(pdf, fields, snapshot.formValues);
     }
-    const entry: AnnotationHistoryEntry = {
-      snapshot: annotationSnapshotRef.current,
-      tag,
-      at: now,
-    };
-    const next = [...annotationHistoryRef.current, entry];
-    if (next.length > 100) next.shift();
-    setAnnotationHistoryEntries(next);
-    setAnnotationFutureEntries([]);
-    annotationLastTagRef.current = tag ? { tag, at: now } : null;
+    const annotations = snapshot.annotations;
+    setDrafts(annotations.drafts);
+    setSavedEdits(annotations.savedEdits);
+    setSavedMoves(annotations.savedMoves);
+    setSavedGeometry(annotations.savedGeometry);
+    setSavedFontSizes(annotations.savedFontSizes);
+    setRemovedSaved(annotations.removedSaved);
+    setSavedColors(annotations.savedColors);
+    setSavedDates(annotations.savedDates);
+    setTextEdits(snapshot.textEdits);
+    setPendingSignature(null);
+    setSelectedId(null);
+    setSelectedTextKey(null);
+    setTextDraft('');
   }
 
-  function restoreAnnotationSnapshot(snapshot: AnnotationSnapshot) {
-    setDrafts(snapshot.drafts);
-    setSavedEdits(snapshot.savedEdits);
-    setSavedMoves(snapshot.savedMoves);
-    setSavedGeometry(snapshot.savedGeometry);
-    setSavedFontSizes(snapshot.savedFontSizes);
-    setRemovedSaved(snapshot.removedSaved);
-    setSavedColors(snapshot.savedColors);
-    setSavedDates(snapshot.savedDates);
-  }
-
-  function undoAnnotation(): boolean {
-    const entry = annotationHistoryRef.current.at(-1);
-    if (!entry) return false;
-    const future = [...annotationFutureRef.current, annotationSnapshotRef.current];
-    if (future.length > 100) future.shift();
-    setAnnotationFutureEntries(future);
-    setAnnotationHistoryEntries(annotationHistoryRef.current.slice(0, -1));
-    restoreAnnotationSnapshot(entry.snapshot);
-    annotationLastTagRef.current = null;
+  function undo(): boolean {
+    const current = editorSnapshotRef.current;
+    if (!current || busy) return false;
+    const result = undoPdfHistory(historyRef.current, current);
+    if (!result) return false;
+    setHistoryState(result.history);
+    restoreSnapshot(result.snapshot);
     return true;
   }
 
-  function redoAnnotation(): boolean {
-    const snapshot = annotationFutureRef.current.at(-1);
-    if (!snapshot) return false;
-    const history = [
-      ...annotationHistoryRef.current,
-      {
-        snapshot: annotationSnapshotRef.current,
-        tag: null,
-        at: Date.now(),
-      },
-    ];
-    if (history.length > 100) history.shift();
-    setAnnotationHistoryEntries(history);
-    setAnnotationFutureEntries(annotationFutureRef.current.slice(0, -1));
-    restoreAnnotationSnapshot(snapshot);
-    annotationLastTagRef.current = null;
+  function redo(): boolean {
+    const current = editorSnapshotRef.current;
+    if (!current || busy) return false;
+    const result = redoPdfHistory(historyRef.current, current);
+    if (!result) return false;
+    setHistoryState(result.history);
+    restoreSnapshot(result.snapshot);
     return true;
   }
 
@@ -1190,13 +1182,13 @@ export function PdfViewer({
   function addNote(point: [number, number]) {
     if (!entry) return;
 
-    pushAnnotationHistory(null);
+    pushHistory(null);
     const id = nextAnnotationId();
     setDrafts((current) => [
       ...current,
       createNoteDraft(id, entry.key, entry.source, point),
     ]);
-    setSelectedId(id);
+    selectAnnotation(id);
     setShowAnnotations(true);
     setTool('select');
   }
@@ -1208,7 +1200,7 @@ export function PdfViewer({
   ) {
     if (!entry || !viewport) return;
 
-    pushAnnotationHistory(null);
+    pushHistory(null);
     const id = nextAnnotationId();
     setDrafts((current) => [
       ...current,
@@ -1222,7 +1214,7 @@ export function PdfViewer({
         kind,
       ),
     ]);
-    setSelectedId(id);
+    selectAnnotation(id);
     setShowAnnotations(true);
     setTool('select');
   }
@@ -1230,13 +1222,13 @@ export function PdfViewer({
   function addInk(path: number[]) {
     if (!entry || path.length < 4) return;
 
-    pushAnnotationHistory(null);
+    pushHistory(null);
     const id = nextAnnotationId();
     setDrafts((current) => [
       ...current,
       createInkDraft(id, entry.key, entry.source, path),
     ]);
-    setSelectedId(id);
+    selectAnnotation(id);
     setShowAnnotations(true);
     setTool('select');
   }
@@ -1247,7 +1239,7 @@ export function PdfViewer({
   ) {
     if (!entry || !viewport) return;
 
-    pushAnnotationHistory(null);
+    pushHistory(null);
     const id = nextAnnotationId();
     setDrafts((current) => [
       ...current,
@@ -1261,7 +1253,7 @@ export function PdfViewer({
         textSize,
       ),
     ]);
-    setSelectedId(id);
+    selectAnnotation(id);
     setShowAnnotations(true);
     setTool('select');
   }
@@ -1272,7 +1264,7 @@ export function PdfViewer({
       return;
     }
 
-    pushAnnotationHistory(null);
+    pushHistory(null);
     const id = nextAnnotationId();
     setDrafts((current) => [
       ...current,
@@ -1286,14 +1278,14 @@ export function PdfViewer({
         pendingSignature.date,
       ),
     ]);
-    setSelectedId(id);
+    selectAnnotation(id);
     setShowAnnotations(true);
     setPendingSignature(null);
     setTool('select');
   }
 
   function removeDraft(id: string) {
-    pushAnnotationHistory(null);
+    pushHistory(null);
     setDrafts((current) => current.filter((draft) => draft.id !== id));
     setSelectedId((current) => (current === id ? null : current));
   }
@@ -1305,22 +1297,33 @@ export function PdfViewer({
 
   function selectTextLine(line: PdfTextLine) {
     const existing = editForTextLine(line);
+    skipTextCommitRef.current = false;
+    setSelectedId(null);
     setSelectedTextKey(line.key);
     setTextDraft(existing?.text ?? line.text);
   }
 
+  function cancelTextEditing() {
+    skipTextCommitRef.current = true;
+    setSelectedTextKey(null);
+    setTextDraft('');
+  }
+
   function applyTextEdit() {
+    if (skipTextCommitRef.current) {
+      skipTextCommitRef.current = false;
+      return;
+    }
     if (!entry || !selectedTextLine) return;
 
     const existing = editForTextLine(selectedTextLine);
     const text = textDraft;
 
-    // A line that was opened but never changed needs no cover or redraw.
-    if (!existing && text === selectedTextLine.text) {
-      setSelectedTextKey(null);
-      setTextDraft('');
-      return;
-    }
+    // A line that was opened but never changed needs no cover, redraw, or
+    // reverse history step. Keep the selection so focus can move to the
+    // properties bar input without dismissing it.
+    if (!existing && text === selectedTextLine.text) return;
+    if (existing && text === existing.text) return;
 
     let color = existing?.color ?? selectedTextLine.color;
     let background = existing?.background ?? selectedTextLine.background;
@@ -1333,6 +1336,7 @@ export function PdfViewer({
       }
     }
 
+    pushHistory(null);
     const next: PdfTextEdit = {
       id: existing?.id ?? selectedTextLine.editId ?? nextTextEditId(),
       lineKey: selectedTextLine.key,
@@ -1364,6 +1368,7 @@ export function PdfViewer({
   }
 
   function revertTextEdit(edit: PdfTextEdit) {
+    pushHistory(null);
     setTextEdits((current) => current.filter((item) => item.id !== edit.id));
     if (selectedTextEdit?.id === edit.id) {
       setSelectedTextKey(null);
@@ -1372,7 +1377,9 @@ export function PdfViewer({
   }
 
   function changeDraft(id: string, contents: string) {
-    pushAnnotationHistory(`edit:${id}`);
+    const current = drafts.find((draft) => draft.id === id);
+    if (!current || current.contents === contents) return;
+    pushHistory(`edit:${id}`);
     setDrafts((current) =>
       current.map((draft) =>
         draft.id === id ? { ...draft, contents } : draft,
@@ -1381,7 +1388,7 @@ export function PdfViewer({
   }
 
   function removeSaved(id: string) {
-    pushAnnotationHistory(null);
+    pushHistory(null);
     setRemovedSaved((current) =>
       current.includes(id) ? current : [...current, id],
     );
@@ -1391,8 +1398,9 @@ export function PdfViewer({
   function changeSaved(id: string, contents: string) {
     const annotation = annotations.find((item) => item.id === id);
     if (!annotation) return;
+    if ((savedEdits[id] ?? annotation.contents) === contents) return;
 
-    pushAnnotationHistory(`edit:${id}`);
+    pushHistory(`edit:${id}`);
     setSavedEdits((current) => {
       const next = { ...current };
       if (contents === annotation.contents) delete next[id];
@@ -1401,13 +1409,40 @@ export function PdfViewer({
     });
   }
 
+  function changeAnnotationContents(id: string, contents: string) {
+    if (drafts.some((draft) => draft.id === id)) changeDraft(id, contents);
+    else changeSaved(id, contents);
+  }
+
+  function selectAnnotation(id: string | null) {
+    if (id && selectedTextKey) {
+      // Clicking an annotation does not focus a text field, so commit an
+      // in-progress text edit before the selection moves away from its line.
+      applyTextEdit();
+    }
+    setSelectedId(id);
+    if (id) {
+      skipTextCommitRef.current = true;
+      setSelectedTextKey(null);
+      setTextDraft('');
+    }
+  }
+
+  function clearSelection() {
+    if (selectedTextKey) applyTextEdit();
+    setSelectedId(null);
+    skipTextCommitRef.current = true;
+    setSelectedTextKey(null);
+    setTextDraft('');
+  }
+
   function changeAnnotationColor(color: string) {
     if (!selectedAnnotation) return;
     const id = selectedAnnotation.id;
     const draft = drafts.find((item) => item.id === id);
     if (draft) {
       if (draft.color.toLowerCase() === color.toLowerCase()) return;
-      pushAnnotationHistory(`color:${id}`);
+      pushHistory(`color:${id}`);
       setDrafts((current) =>
         current.map((item) =>
           item.id === id ? { ...item, color } : item,
@@ -1421,7 +1456,7 @@ export function PdfViewer({
     if ((savedColors[id] ?? saved.color).toLowerCase() === color.toLowerCase()) {
       return;
     }
-    pushAnnotationHistory(`color:${id}`);
+    pushHistory(`color:${id}`);
     setSavedColors((current) => {
       const next = { ...current };
       if (color.toLowerCase() === saved.color.toLowerCase()) delete next[id];
@@ -1436,7 +1471,7 @@ export function PdfViewer({
     const draft = drafts.find((item) => item.id === id);
     if (draft) {
       if ((draft.signatureDate ?? undefined) === date) return;
-      pushAnnotationHistory(`date:${id}`);
+      pushHistory(`date:${id}`);
       setDrafts((current) =>
         current.map((item) => {
           if (item.id !== id) return item;
@@ -1455,7 +1490,7 @@ export function PdfViewer({
         ? (savedDates[id] ?? undefined)
         : saved.signatureDate;
     if (currentDate === date) return;
-    pushAnnotationHistory(`date:${id}`);
+    pushHistory(`date:${id}`);
     setSavedDates((current) => {
       const next = { ...current };
       if (date === saved.signatureDate) {
@@ -1478,7 +1513,7 @@ export function PdfViewer({
     );
     if (draft) {
       if ((draft.fontSize ?? TEXT_FONT_SIZE) === size) return;
-      pushAnnotationHistory(`size:${draft.id}`);
+      pushHistory(`size:${draft.id}`);
       setDrafts((current) =>
         current.map((item) =>
           item.id === draft.id ? { ...item, fontSize: size } : item,
@@ -1493,7 +1528,7 @@ export function PdfViewer({
     if (!saved) return;
     if (size === (saved.fontSize ?? TEXT_FONT_SIZE)) return;
 
-    pushAnnotationHistory(`size:${saved.id}`);
+    pushHistory(`size:${saved.id}`);
     setSavedFontSizes((current) => {
       const next = { ...current };
       if (size === (saved.fontSize ?? TEXT_FONT_SIZE)) delete next[saved.id];
@@ -1505,7 +1540,7 @@ export function PdfViewer({
   function moveAnnotation(id: string, dx: number, dy: number) {
     if (dx === 0 && dy === 0) return;
     if (drafts.some((draft) => draft.id === id)) {
-      pushAnnotationHistory(`move:${id}`);
+      pushHistory(`move:${id}`);
       setDrafts((current) =>
         current.map((draft) =>
           draft.id === id
@@ -1522,7 +1557,7 @@ export function PdfViewer({
     }
 
     if (!annotations.some((annotation) => annotation.id === id)) return;
-    pushAnnotationHistory(`move:${id}`);
+    pushHistory(`move:${id}`);
 
     if (savedGeometry[id]) {
       setSavedGeometry((current) => {
@@ -1551,7 +1586,7 @@ export function PdfViewer({
 
   function resizeAnnotation(id: string, geometry: PdfGeometry) {
     if (drafts.some((draft) => draft.id === id)) {
-      pushAnnotationHistory(`resize:${id}`);
+      pushHistory(`resize:${id}`);
       setDrafts((current) =>
         current.map((draft) =>
           draft.id === id
@@ -1564,7 +1599,7 @@ export function PdfViewer({
 
     if (!annotations.some((annotation) => annotation.id === id)) return;
 
-    pushAnnotationHistory(`resize:${id}`);
+    pushHistory(`resize:${id}`);
     setSavedGeometry((current) => ({ ...current, [id]: geometry }));
     setSavedMoves((current) => {
       if (!(id in current)) return current;
@@ -1580,14 +1615,88 @@ export function PdfViewer({
     else removeSaved(selectedAnnotation.id);
   }
 
-  const undo = () => {
-    if (undoAnnotation()) return;
-    dispatch({ type: 'undo' });
-  };
-  const redo = () => {
-    redoAnnotation();
-  };
-  const revert = () => {
+  function changeViewMode(next: 'read' | 'edit') {
+    setViewMode(next);
+    if (next === 'read') {
+      setTool('select');
+      setShowAnnotations(false);
+      setShowText(false);
+      setShowForm(false);
+      setSignatureOpen(false);
+      setPendingSignature(null);
+      clearSelection();
+    }
+  }
+
+  function openSearch() {
+    setSearchOpen(true);
+    window.requestAnimationFrame(() => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    });
+  }
+
+  function closeSearch() {
+    searchRunRef.current += 1;
+    setSearchOpen(false);
+    setSearchQuery('');
+    setSearchResults([]);
+    setSearchIndex(-1);
+    setSearchBusy(false);
+  }
+
+  function jumpToSearchHit(hit: PdfSearchHit) {
+    setMode('single');
+    goTo(hit.planIndex + 1);
+  }
+
+  function stepSearch(delta: number) {
+    if (searchResults.length === 0) return;
+    const base = searchIndex < 0 ? 0 : searchIndex;
+    const next =
+      (base + delta + searchResults.length) % searchResults.length;
+    setSearchIndex(next);
+    jumpToSearchHit(searchResults[next]);
+  }
+
+  async function runSearch(query: string) {
+    const run = ++searchRunRef.current;
+    const needle = query.trim();
+    if (!pdf || !needle) {
+      setSearchResults([]);
+      setSearchIndex(-1);
+      setSearchBusy(false);
+      return;
+    }
+
+    setSearchBusy(true);
+    try {
+      const results = await searchPdfText(pdf, plan, textEdits, needle);
+      if (run !== searchRunRef.current) return;
+      setSearchResults(results);
+      setSearchIndex(results.length > 0 ? 0 : -1);
+      if (results.length > 0) jumpToSearchHit(results[0]);
+    } catch (cause) {
+      if (run !== searchRunRef.current) return;
+      onError(describeError(cause));
+      setSearchResults([]);
+      setSearchIndex(-1);
+    } finally {
+      if (run === searchRunRef.current) setSearchBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!searchOpen) return;
+    const timer = window.setTimeout(() => {
+      void runSearch(searchQuery);
+    }, 250);
+    return () => window.clearTimeout(timer);
+    // Re-run when the document, plan, or unsaved text edits change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchOpen, searchQuery, pdf, plan, textEdits]);
+
+  function revert() {
     dispatch({ type: 'reset', pageCount: sourcePageCount });
     if (pdf) resetFormValues(pdf, fields);
     setFormValues(cloneFormValues(savedFormValues));
@@ -1599,19 +1708,35 @@ export function PdfViewer({
     setRemovedSaved([]);
     setSavedColors({});
     setSavedDates({});
-    clearAnnotationHistory();
+    clearHistory();
     setPendingSignature(null);
-    setSelectedId(null);
     setTool('select');
     setTextEdits([]);
-    setSelectedTextKey(null);
-    setTextDraft('');
-  };
+    setSearchResults([]);
+    setSearchIndex(-1);
+    clearSelection();
+  }
+
+  const currentSearchHits = useMemo(
+    () => searchResults.filter((hit) => hit.planIndex === pageNumber - 1),
+    [searchResults, pageNumber],
+  );
+  const activeSearchHit =
+    searchIndex >= 0 ? (searchResults[searchIndex] ?? null) : null;
 
   return (
-    <div className="pdf-viewer">
+    <div className="pdf-viewer" data-mode={viewMode}>
       <Toolbar className="pdf-toolbar" label="PDF controls">
         <ToolbarGroup>
+          <SegmentedControl<'read' | 'edit'>
+            label="Editing mode"
+            value={viewMode}
+            options={[
+              { value: 'read', label: 'Read' },
+              { value: 'edit', label: 'Edit' },
+            ]}
+            onChange={changeViewMode}
+          />
           {mode === 'single' ? (
             <>
               <IconButton
@@ -1652,36 +1777,47 @@ export function PdfViewer({
         </ToolbarGroup>
 
         <ToolbarGroup>
+          {viewMode === 'edit' && (
+            <>
+              <Button
+                variant="ghost"
+                icon={<UndoIcon />}
+                onClick={undo}
+                disabled={history.past.length === 0 || busy}
+                title="Undo the last PDF change (Ctrl+Z)"
+              >
+                Undo
+              </Button>
+              <Button
+                variant="ghost"
+                icon={<RedoIcon />}
+                onClick={redo}
+                disabled={history.future.length === 0 || busy}
+                title="Redo the last PDF change (Ctrl+Y)"
+              >
+                Redo
+              </Button>
+              <Button
+                variant="ghost"
+                icon={<RevertIcon />}
+                onClick={revert}
+                disabled={!dirty || busy}
+                title="Discard unsaved page, form, annotation, and text changes"
+              >
+                Revert
+              </Button>
+            </>
+          )}
+
           <Button
             variant="ghost"
-            icon={<UndoIcon />}
-            onClick={undo}
-            disabled={
-              (annotationHistory.length === 0 &&
-                planState.history.length === 0) ||
-              busy
-            }
-            title="Undo the last annotation or page change"
+            icon={<SearchIcon />}
+            onClick={openSearch}
+            aria-pressed={searchOpen}
+            title="Find text in this PDF (Ctrl+F)"
+            disabled={!pdf}
           >
-            Undo
-          </Button>
-          <Button
-            variant="ghost"
-            icon={<RedoIcon />}
-            onClick={redo}
-            disabled={annotationFuture.length === 0 || busy}
-            title="Redo the last annotation change"
-          >
-            Redo
-          </Button>
-          <Button
-            variant="ghost"
-            icon={<RevertIcon />}
-            onClick={revert}
-            disabled={!dirty || busy}
-            title="Discard unsaved page, form, and annotation changes"
-          >
-            Revert
+            Find
           </Button>
 
           <SegmentedControl<'single' | 'grid'>
@@ -1695,8 +1831,7 @@ export function PdfViewer({
               setMode(next);
               if (next === 'grid') {
                 setShowText(false);
-                setSelectedTextKey(null);
-                setTextDraft('');
+                cancelTextEditing();
               }
             }}
           />
@@ -1711,77 +1846,78 @@ export function PdfViewer({
             Split
           </Button>
 
-          {visibleFields.length > 0 && (
-            <Button
-              variant="ghost"
-              icon={<FormIcon />}
-              onClick={() => setShowForm((value) => !value)}
-              aria-pressed={showForm}
-              title="Show the fillable form fields"
-            >
-              {showForm ? 'Hide form' : `Form (${visibleFields.length})`}
-            </Button>
+          {viewMode === 'edit' && (
+            <>
+              {visibleFields.length > 0 && (
+                <Button
+                  variant="ghost"
+                  icon={<FormIcon />}
+                  onClick={() => setShowForm((value) => !value)}
+                  aria-pressed={showForm}
+                  title="Show the fillable form fields"
+                >
+                  {showForm ? 'Hide form' : `Form (${visibleFields.length})`}
+                </Button>
+              )}
+
+              <Button
+                variant="ghost"
+                icon={<AnnotateIcon />}
+                onClick={() => {
+                  cancelTextEditing();
+                  setShowText(false);
+                  setTool('select');
+                  setShowAnnotations((value) => !value);
+                }}
+                aria-pressed={showAnnotations}
+                title="Show notes and highlights"
+                disabled={!pdf}
+              >
+                {showAnnotations
+                  ? 'Hide annotations'
+                  : displayAnnotations.length > 0
+                    ? `Annotate (${displayAnnotations.length})`
+                    : 'Annotate'}
+              </Button>
+
+              <Button
+                variant="ghost"
+                icon={<SignatureIcon />}
+                onClick={() => {
+                  cancelTextEditing();
+                  setShowText(false);
+                  setMode('single');
+                  setSignatureOpen(true);
+                }}
+                aria-pressed={tool === 'signature'}
+                title="Add a signature to this page"
+                disabled={!pdf || busy}
+              >
+                Sign
+              </Button>
+
+              <Button
+                variant="ghost"
+                icon={<TextEditIcon />}
+                onClick={() => {
+                  cancelTextEditing();
+                  setShowAnnotations(false);
+                  setTool('select');
+                  if (!showText) setMode('single');
+                  setShowText((value) => !value);
+                }}
+                aria-pressed={showText}
+                title="Edit the document's text in place"
+                disabled={!pdf}
+              >
+                {showText
+                  ? 'Hide text editing'
+                  : textEdits.length > 0
+                    ? `Edit text (${textEdits.length})`
+                    : 'Edit text'}
+              </Button>
+            </>
           )}
-
-          <Button
-            variant="ghost"
-            icon={<AnnotateIcon />}
-            onClick={() => {
-              setShowText(false);
-              setSelectedTextKey(null);
-              setTextDraft('');
-              setTool('select');
-              setShowAnnotations((value) => !value);
-            }}
-            aria-pressed={showAnnotations}
-            title="Show notes and highlights"
-            disabled={!pdf}
-          >
-            {showAnnotations
-              ? 'Hide annotations'
-              : displayAnnotations.length > 0
-                ? `Annotate (${displayAnnotations.length})`
-                : 'Annotate'}
-          </Button>
-
-          <Button
-            variant="ghost"
-            icon={<SignatureIcon />}
-            onClick={() => {
-              setShowText(false);
-              setSelectedTextKey(null);
-              setTextDraft('');
-              setMode('single');
-              setSignatureOpen(true);
-            }}
-            aria-pressed={tool === 'signature'}
-            title="Add a signature to this page"
-            disabled={!pdf || busy}
-          >
-            Sign
-          </Button>
-
-          <Button
-            variant="ghost"
-            icon={<TextEditIcon />}
-            onClick={() => {
-              setShowAnnotations(false);
-              setTool('select');
-              setSelectedTextKey(null);
-              setTextDraft('');
-              if (!showText) setMode('single');
-              setShowText((value) => !value);
-            }}
-            aria-pressed={showText}
-            title="Edit the document's text in place"
-            disabled={!pdf}
-          >
-            {showText
-              ? 'Hide text editing'
-              : textEdits.length > 0
-                ? `Edit text (${textEdits.length})`
-                : 'Edit text'}
-          </Button>
 
           {mode === 'single' && (
             <>
@@ -1815,14 +1951,40 @@ export function PdfViewer({
         </ToolbarGroup>
       </Toolbar>
 
-      {selectedAnnotation && (
-        <PdfAnnotationBar
+      {searchOpen && (
+        <PdfSearchBar
+          query={searchQuery}
+          busy={searchBusy}
+          index={searchIndex}
+          count={searchResults.length}
+          inputRef={searchInputRef}
+          onChange={setSearchQuery}
+          onPrev={() => stepSearch(-1)}
+          onNext={() => stepSearch(1)}
+          onClose={closeSearch}
+        />
+      )}
+
+      {viewMode === 'edit' && (selectedAnnotation || selectedTextLine) && (
+        <PdfPropertiesBar
           annotation={selectedAnnotation}
+          textLine={selectedTextLine}
+          textValue={textDraft}
+          textEdited={!!selectedTextEdit}
           textSize={textSize}
+          onAnnotationContentsChange={(value) => {
+            if (selectedAnnotation) {
+              changeAnnotationContents(selectedAnnotation.id, value);
+            }
+          }}
+          onTextValueChange={setTextDraft}
+          onApplyText={applyTextEdit}
+          onCancelText={cancelTextEditing}
           onTextSizeChange={changeTextSize}
           onColorChange={changeAnnotationColor}
           onDateChange={changeAnnotationDate}
-          onRemove={removeSelectedAnnotation}
+          onRemoveAnnotation={removeSelectedAnnotation}
+          onClose={clearSelection}
         />
       )}
 
@@ -1844,11 +2006,13 @@ export function PdfViewer({
                   <span className="pdf-page-number">{index + 1}</span>
                 </button>
                 <div className="pdf-page-actions">
+                  {viewMode === 'edit' && (
+                    <>
                   <button
                     type="button"
                     className="ghost"
                     onClick={() =>
-                      dispatch({ type: 'rotate', index, delta: -90 })
+                      changePlan({ type: 'rotate', index, delta: -90 })
                     }
                     aria-label={`Rotate page ${index + 1} left`}
                     title="Rotate left"
@@ -1860,7 +2024,7 @@ export function PdfViewer({
                     type="button"
                     className="ghost"
                     onClick={() =>
-                      dispatch({ type: 'rotate', index, delta: 90 })
+                      changePlan({ type: 'rotate', index, delta: 90 })
                     }
                     aria-label={`Rotate page ${index + 1} right`}
                     title="Rotate right"
@@ -1871,7 +2035,9 @@ export function PdfViewer({
                   <button
                     type="button"
                     className="ghost"
-                    onClick={() => dispatch({ type: 'move', index, delta: -1 })}
+                    onClick={() =>
+                      changePlan({ type: 'move', index, delta: -1 })
+                    }
                     aria-label={`Move page ${index + 1} left`}
                     title="Move left"
                     disabled={index === 0 || busy}
@@ -1881,7 +2047,9 @@ export function PdfViewer({
                   <button
                     type="button"
                     className="ghost"
-                    onClick={() => dispatch({ type: 'move', index, delta: 1 })}
+                    onClick={() =>
+                      changePlan({ type: 'move', index, delta: 1 })
+                    }
                     aria-label={`Move page ${index + 1} right`}
                     title="Move right"
                     disabled={index === pageCount - 1 || busy}
@@ -1891,7 +2059,7 @@ export function PdfViewer({
                   <button
                     type="button"
                     className="ghost"
-                    onClick={() => dispatch({ type: 'duplicate', index })}
+                    onClick={() => changePlan({ type: 'duplicate', index })}
                     aria-label={`Duplicate page ${index + 1}`}
                     title="Duplicate"
                     disabled={busy}
@@ -1901,13 +2069,15 @@ export function PdfViewer({
                   <button
                     type="button"
                     className="ghost danger"
-                    onClick={() => dispatch({ type: 'remove', index })}
+                    onClick={() => changePlan({ type: 'remove', index })}
                     aria-label={`Delete page ${index + 1}`}
                     title="Delete"
                     disabled={pageCount <= 1 || busy}
                   >
                     ✕
                   </button>
+                    </>
+                  )}
                 </div>
               </article>
             ))
@@ -1922,28 +2092,44 @@ export function PdfViewer({
                 }
               >
                 <canvas ref={canvasRef} className="pdf-canvas" />
+                {viewport && currentSearchHits.length > 0 && (
+                  <SearchHighlightLayer
+                    viewport={viewport}
+                    hits={currentSearchHits}
+                    activeHit={activeSearchHit}
+                  />
+                )}
                 {viewport && (
                   <AnnotationLayer
                     viewport={viewport}
                     annotations={currentAnnotations}
-                    tool={tool}
-                    selectedId={selectedId}
+                    tool={viewMode === 'edit' ? tool : 'select'}
+                    readOnly={viewMode !== 'edit'}
+                    selectedId={viewMode === 'edit' ? selectedId : null}
                     onAddNote={addNote}
                     onAddMarkup={addMarkup}
                     onAddInk={addInk}
                     onAddText={addText}
                     onAddSignature={addSignature}
-                    onSelect={setSelectedId}
+                    onSelect={(id) => {
+                      if (id) selectAnnotation(id);
+                      else clearSelection();
+                    }}
                     onMoveAnnotation={moveAnnotation}
                     onResizeAnnotation={resizeAnnotation}
+                    onEditText={changeAnnotationContents}
                   />
                 )}
-                {viewport && showText && (
+                {viewport && viewMode === 'edit' && showText && (
                   <TextEditLayer
                     viewport={viewport}
                     lines={currentTextLines}
                     selectedKey={selectedTextKey}
+                    draft={textDraft}
                     onSelect={selectTextLine}
+                    onDraftChange={setTextDraft}
+                    onApply={applyTextEdit}
+                    onCancel={cancelTextEditing}
                   />
                 )}
               </div>
@@ -1952,7 +2138,7 @@ export function PdfViewer({
           )}
         </div>
 
-        {showForm && visibleFields.length > 0 && (
+        {viewMode === 'edit' && showForm && visibleFields.length > 0 && (
           <PdfFormPanel
             fields={visibleFields}
             values={formValues}
@@ -1962,7 +2148,7 @@ export function PdfViewer({
           />
         )}
 
-        {showAnnotations && (
+        {viewMode === 'edit' && showAnnotations && (
           <PdfAnnotationPanel
             annotations={displayAnnotations}
             tool={tool}
@@ -1971,7 +2157,7 @@ export function PdfViewer({
             onToolChange={setTool}
             onTextSizeChange={changeTextSize}
             onGoToPage={openPage}
-            onSelect={(annotation) => setSelectedId(annotation.id)}
+            onSelect={(annotation) => selectAnnotation(annotation.id)}
             onRemoveDraft={removeDraft}
             onChangeDraft={changeDraft}
             onRemoveSaved={removeSaved}
@@ -1987,24 +2173,16 @@ export function PdfViewer({
           />
         )}
 
-        {showText && (
+        {viewMode === 'edit' && showText && (
           <PdfTextPanel
             selected={selectedTextLine}
             edit={selectedTextEdit}
-            value={textDraft}
             edits={textEdits}
             busy={busy}
-            onChange={setTextDraft}
-            onApply={applyTextEdit}
-            onCancel={() => {
-              setSelectedTextKey(null);
-              setTextDraft('');
-            }}
             onRevert={revertTextEdit}
             onClose={() => {
               setShowText(false);
-              setSelectedTextKey(null);
-              setTextDraft('');
+              cancelTextEditing();
             }}
           />
         )}
@@ -2053,18 +2231,62 @@ export function PdfViewer({
   );
 }
 
+type SearchHighlightLayerProps = {
+  viewport: PageViewport;
+  hits: PdfSearchHit[];
+  activeHit: PdfSearchHit | null;
+};
+
+function SearchHighlightLayer({
+  viewport,
+  hits,
+  activeHit,
+}: SearchHighlightLayerProps) {
+  return (
+    <div className="pdf-search-layer" aria-hidden="true">
+      {hits.map((hit, index) => {
+        const box = rectToViewport(viewport, hit.rect);
+        return (
+          <span
+            key={`${hit.page}-${hit.lineKey}-${hit.matchStart}-${index}`}
+            className={
+              activeHit === hit
+                ? 'pdf-search-hit is-active'
+                : 'pdf-search-hit'
+            }
+            style={{
+              left: box.left,
+              top: box.top,
+              width: Math.max(2, box.width),
+              height: Math.max(2, box.height),
+            }}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
 type TextEditLayerProps = {
   viewport: PageViewport;
   lines: PdfTextLine[];
   selectedKey: string | null;
+  draft: string;
   onSelect: (line: PdfTextLine) => void;
+  onDraftChange: (value: string) => void;
+  onApply: () => void;
+  onCancel: () => void;
 };
 
 function TextEditLayer({
   viewport,
   lines,
   selectedKey,
+  draft,
   onSelect,
+  onDraftChange,
+  onApply,
+  onCancel,
 }: TextEditLayerProps) {
   return (
     <div className="pdf-text-layer" aria-label="Editable text lines">
@@ -2072,8 +2294,43 @@ function TextEditLayer({
         const box = rectToViewport(viewport, line.rect);
         const geometry = textLineGeometry(viewport, line);
         const edited = line.editId !== undefined;
+        const selected = selectedKey === line.key;
         const textWidth =
           measureTextWidth(line.text, line.size) * viewport.scale;
+
+        if (selected) {
+          return (
+            <input
+              key={line.key}
+              type="text"
+              className="pdf-text-line-input"
+              style={{
+                left: box.left,
+                top: box.top,
+                width: Math.max(64, box.width, textWidth),
+                height: Math.max(18, box.height, geometry.fontSize * 1.2),
+                fontSize: Math.max(8, geometry.fontSize),
+              }}
+              value={draft}
+              onChange={(event) => onDraftChange(event.target.value)}
+              onKeyDown={(event) => {
+                event.stopPropagation();
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  onApply();
+                } else if (event.key === 'Escape') {
+                  event.preventDefault();
+                  onCancel();
+                }
+              }}
+              onBlur={onApply}
+              onFocus={(event) => event.currentTarget.select()}
+              aria-label={`Replacement text for: ${line.before ?? line.text}`}
+              placeholder="Replacement text"
+              autoFocus
+            />
+          );
+        }
 
         return (
           <button
@@ -2082,7 +2339,6 @@ function TextEditLayer({
             className={[
               'pdf-text-line',
               edited ? 'is-edited' : '',
-              selectedKey === line.key ? 'is-selected' : '',
             ]
               .filter(Boolean)
               .join(' ')}
@@ -2118,10 +2374,68 @@ function TextEditLayer({
   );
 }
 
+type InlineTextEditorProps = {
+  value: string;
+  fontSize: number;
+  color: string;
+  style: {
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  };
+  onChange: (value: string) => void;
+};
+
+function InlineTextEditor({
+  value,
+  fontSize,
+  color,
+  style,
+  onChange,
+}: InlineTextEditorProps) {
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const initialRef = useRef(value);
+
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  }, []);
+
+  return (
+    <textarea
+      ref={inputRef}
+      className="pdf-annotation-inline-editor"
+      style={{ ...style, fontSize: Math.max(8, fontSize), color }}
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      onPointerDown={(event) => event.stopPropagation()}
+      onClick={(event) => event.stopPropagation()}
+      onDoubleClick={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === 'Enter' && !event.shiftKey) {
+          event.preventDefault();
+          event.currentTarget.blur();
+        } else if (event.key === 'Escape') {
+          event.preventDefault();
+          if (value !== initialRef.current) onChange(initialRef.current);
+          event.currentTarget.blur();
+        }
+      }}
+      aria-label="Text box contents"
+      placeholder="Type in this box…"
+    />
+  );
+}
+
 type AnnotationLayerProps = {
   viewport: PageViewport;
   annotations: DisplayAnnotation[];
   tool: AnnotationTool;
+  readOnly: boolean;
   selectedId: string | null;
   onAddNote: (point: [number, number]) => void;
   onAddMarkup: (
@@ -2138,6 +2452,7 @@ type AnnotationLayerProps = {
   onSelect: (id: string | null) => void;
   onMoveAnnotation: (id: string, dx: number, dy: number) => void;
   onResizeAnnotation: (id: string, geometry: PdfGeometry) => void;
+  onEditText: (id: string, contents: string) => void;
 };
 
 type ResizeCorner = 'nw' | 'ne' | 'sw' | 'se';
@@ -2162,6 +2477,7 @@ function AnnotationLayer({
   viewport,
   annotations,
   tool,
+  readOnly,
   selectedId,
   onAddNote,
   onAddMarkup,
@@ -2171,6 +2487,7 @@ function AnnotationLayer({
   onSelect,
   onMoveAnnotation,
   onResizeAnnotation,
+  onEditText,
 }: AnnotationLayerProps) {
   const layerRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<{
@@ -2222,7 +2539,7 @@ function AnnotationLayer({
     event: ReactPointerEvent,
     annotation: DisplayAnnotation,
   ) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || readOnly) return;
     event.stopPropagation();
     onSelect(annotation.id);
 
@@ -2277,7 +2594,7 @@ function AnnotationLayer({
     annotation: DisplayAnnotation,
     corner: ResizeCorner,
   ) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || readOnly) return;
     event.stopPropagation();
     onSelect(annotation.id);
 
@@ -2352,7 +2669,7 @@ function AnnotationLayer({
   }
 
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || readOnly) return;
     const point = pointOf(event);
 
     if (tool === 'note') {
@@ -2503,7 +2820,9 @@ function AnnotationLayer({
   return (
     <div
       ref={layerRef}
-      className={`pdf-annotation-layer${drawing ? ' is-drawing' : ' is-selecting'}`}
+      className={`pdf-annotation-layer${
+        readOnly ? ' is-readonly' : drawing ? ' is-drawing' : ' is-selecting'
+      }`}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -2715,7 +3034,8 @@ function AnnotationLayer({
           );
         })}
 
-        {tool === 'select' &&
+        {!readOnly &&
+          tool === 'select' &&
           [...annotations]
             .sort(
               (a, b) =>
@@ -2757,7 +3077,8 @@ function AnnotationLayer({
               });
             })}
 
-        {tool === 'select' &&
+        {!readOnly &&
+          tool === 'select' &&
           annotations.map((annotation) => {
             if (annotation.id !== selectedId) return null;
             if (
@@ -2840,6 +3161,32 @@ function AnnotationLayer({
           ))}
       </svg>
 
+      {!readOnly &&
+        tool === 'select' &&
+        annotations.map((annotation) => {
+          if (annotation.kind !== 'text') return null;
+          if (annotation.id !== selectedId) return null;
+          const rect = annotation.rects[0];
+          if (!rect) return null;
+
+          const box = rectToViewport(viewport, rect);
+          return (
+            <InlineTextEditor
+              key={`editor-${annotation.id}`}
+              value={annotation.contents}
+              fontSize={(annotation.fontSize ?? TEXT_FONT_SIZE) * viewport.scale}
+              color={annotation.color}
+              style={{
+                left: box.left + 5,
+                top: box.top + 5,
+                width: Math.max(24, box.width - 10),
+                height: Math.max(20, box.height - 10),
+              }}
+              onChange={(contents) => onEditText(annotation.id, contents)}
+            />
+          );
+        })}
+
       {annotations.map((annotation) => {
         if (annotation.kind !== 'note') return null;
         const rect = annotation.rects[0];
@@ -2867,7 +3214,7 @@ function AnnotationLayer({
             }}
             onClick={(event) => {
               event.stopPropagation();
-              onSelect(annotation.id);
+              if (!readOnly) onSelect(annotation.id);
             }}
             onPointerDown={(event) => startMove(event, annotation)}
             onPointerMove={movePointer}
@@ -2875,6 +3222,7 @@ function AnnotationLayer({
             onPointerCancel={endMove}
             title={annotation.contents || 'Note'}
             aria-label={annotation.contents || 'Note'}
+            disabled={readOnly}
           >
             ✎
           </button>

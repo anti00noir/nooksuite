@@ -667,6 +667,50 @@ if (report.pdfTextEditsError) {
   console.error(`pdf text edits error: ${report.pdfTextEditsError}`);
 }
 
+if (report.pdfEditing) {
+  const {
+    unifiedUndo,
+    unifiedRedo,
+    undoExhausted,
+    coalesced,
+    separateTag,
+    redoCleared,
+    planReplace,
+    baselineOk,
+    searchLimit,
+    searchEdits,
+    searchPlan,
+  } = report.pdfEditing;
+  console.log(
+    `pdf editing: undo=${unifiedUndo}/${undoExhausted} redo=${unifiedRedo} ` +
+      `coalesced=${coalesced} separate=${separateTag} redoCleared=${redoCleared} ` +
+      `planReplace=${planReplace} search=${baselineOk}/${searchLimit}/` +
+      `${searchEdits}/${searchPlan}`,
+  );
+
+  if (
+    !unifiedUndo ||
+    !unifiedRedo ||
+    !undoExhausted ||
+    !coalesced ||
+    !separateTag ||
+    !redoCleared ||
+    !planReplace ||
+    !baselineOk ||
+    !searchLimit ||
+    !searchEdits ||
+    !searchPlan
+  ) {
+    process.exitCode = 1;
+    console.error('pdf editing check failed');
+  }
+}
+
+if (report.pdfEditingError) {
+  process.exitCode = 1;
+  console.error(`pdf editing error: ${report.pdfEditingError}`);
+}
+
 if (report.pdfCompose) {
   const {
     splitParts,
