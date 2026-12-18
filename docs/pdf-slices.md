@@ -27,7 +27,7 @@ minor version while it is in the `0.x` range, and is published with its own
 | # | Slice | Branch | Version | Status |
 | --- | --- | --- | --- | --- |
 | 1 | Signatures and annotation properties | `feat/pdf-signatures` | 0.2.0 | Released 2026-12-18 |
-| 2 | Interactive editing UX | `feat/pdf-editing-ux` | 0.3.0 | Merged in #23; release pending |
+| 2 | Interactive editing UX | `feat/pdf-editing-ux` | 0.3.0 | Released 2026-12-19 |
 | 3 | Page operations and inline form filling | `feat/pdf-page-ops` | 0.4.0 | Planned |
 | 4 | True redaction | `feat/pdf-redaction` | 0.5.0 | Planned |
 | 5 | Encryption, certificate signatures, compression, metadata | `feat/pdf-security-metadata` | 0.6.0 | Later |
@@ -91,7 +91,10 @@ Tests for this slice:
   removes annotations while keeping typed text extractable and the library copy
   editable.
 
-### Slice 2 — Interactive editing UX (0.3.0, pending release)
+### Slice 2 — Interactive editing UX (NookEdit 0.3.0)
+
+Released 2026-12-19 as
+[`nookedit-v0.3.0`](https://github.com/anti00noir/nooksuite/releases/tag/nookedit-v0.3.0).
 
 Implemented on `feat/pdf-editing-ux`. The viewer now separates reading from
 editing and gives text, annotations, forms, and page changes one selection

@@ -83,7 +83,7 @@ export const tools = [
       },
       {
         label: 'NookSuite Helper (.exe)',
-        href: `${site.repo}/releases/download/nookedit-v0.2.0/nooksuite-host-setup.exe`,
+        href: `${site.repo}/releases/download/nookedit-v0.3.0/nooksuite-host-setup.exe`,
       },
       {
         label: 'Release notes',
@@ -113,9 +113,9 @@ export const tools = [
     kind: 'Desktop editor',
     tagline: 'Light-touch edits right before a file leaves your hands.',
     summary:
-      'A local-first document library for text, Markdown, PDF, images, and read-only office previews, with page operations, annotations, and in-place line edits.',
+      'A local-first document library for text, Markdown, PDF, images, and read-only office previews, with Read/Edit modes, annotations, in-place line edits, search, and unified undo/redo.',
     status: { label: 'Alpha', tone: 'alpha' },
-    version: '0.2.0',
+    version: '0.3.0',
     releaseState: 'published',
     platforms: ['Windows'],
     requirements: ['Windows 10/11', 'WebView2 (installed if missing)'],
@@ -135,7 +135,7 @@ export const tools = [
       },
       {
         title: 'PDF work without a second app',
-        body: 'Rotate, reorder, duplicate, and delete pages; fill AcroForm fields; add notes, highlights, underline, strikeout, squiggly markup, ink, resizable free-text boxes, and typed, drawn, or uploaded signatures; then move, resize, edit, recolor, or delete saved annotations before saving. A properties bar and annotation undo/redo keep changes reversible, and flattening is an export option that leaves the library copy editable.',
+        body: 'Rotate, reorder, duplicate, and delete pages; fill AcroForm fields; add notes, highlights, underline, strikeout, squiggly markup, ink, resizable free-text boxes, and typed, drawn, or uploaded signatures; then move, resize, edit, recolor, or delete saved annotations before saving. PDFs open in Read mode and switch to Edit for tools, inline typing, and one shared properties bar. Find (Ctrl+F) searches pages and unsaved text edits, one undo/redo stack covers page, form, annotation, and text changes, and flattening is an export option that leaves the library copy editable.',
       },
       {
         title: 'Line edits that reopen as one line',
@@ -156,19 +156,21 @@ export const tools = [
       'Note geometry cannot be resized, ink is move-only, and annotations cannot be rotated.',
       'Flattened exports are final: annotation markers and form widgets are removed, so editing the flattened copy cannot recover them.',
       'Saved reusable signatures live in the app config folder, not the shared library.',
+      'Document search reads the PDF text layer only (no OCR), matches literal case-insensitive substrings, and stops at 500 hits with approximate highlight boxes.',
+      'Undo/redo history is in memory, keeps at most 100 steps, and clears when the PDF is saved, reverted, or reopened.',
     ],
     downloads: [
       {
-        label: 'Download NookEdit 0.2.0 (installer)',
-        href: `${site.repo}/releases/download/nookedit-v0.2.0/NookEdit_0.2.0_x64-setup.exe`,
+        label: 'Download NookEdit 0.3.0 (installer)',
+        href: `${site.repo}/releases/download/nookedit-v0.3.0/NookEdit_0.3.0_x64-setup.exe`,
       },
       {
         label: 'NookSuite Helper (.exe)',
-        href: `${site.repo}/releases/download/nookedit-v0.2.0/nooksuite-host-setup.exe`,
+        href: `${site.repo}/releases/download/nookedit-v0.3.0/nooksuite-host-setup.exe`,
       },
       {
         label: 'Release notes',
-        href: `${site.repo}/releases/tag/nookedit-v0.2.0`,
+        href: `${site.repo}/releases/tag/nookedit-v0.3.0`,
       },
     ],
     install: {

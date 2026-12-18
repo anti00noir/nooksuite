@@ -117,7 +117,7 @@ Tagged builds are attached to [GitHub Releases](https://github.com/anti00noir/no
 | Tool | Tag | Assets |
 | --- | --- | --- |
 | NookBin | `nookbin-v0.2.1` | `NookBin_0.2.1.zip`, `SHA256SUMS.txt` |
-| NookEdit | `nookedit-v0.2.0` | `NookEdit_0.2.0_x64-setup.exe`, `nooksuite-host-setup.exe`, `SHA256SUMS.txt` |
+| NookEdit | `nookedit-v0.3.0` | `NookEdit_0.3.0_x64-setup.exe`, `nooksuite-host-setup.exe`, `SHA256SUMS.txt` |
 
 `.github/workflows/release.yml` builds one tool per tag, refuses a tag that
 disagrees with the packaged version, writes the checksum file, and publishes.
@@ -164,7 +164,7 @@ and in every folder. `node tools/nookbin/extension/scripts/extension-id.mjs`
 prints it and exits non-zero if the key ever changes:
 
 ```text
-NookBin 0.2.0 -> chrome-extension://cnpamhgjbjdgndnbgjjmmhkoajgppnlb/
+NookBin 0.2.1 -> chrome-extension://cnpamhgjbjdgndnbgjjmmhkoajgppnlb/
 ```
 
 The matching private key is deliberately not in the repository. It is stored
