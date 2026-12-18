@@ -8,6 +8,30 @@
 
 export const releases = [
   {
+    id: 'nookedit-0.3.0',
+    tool: 'nookedit',
+    version: '0.3.0',
+    status: 'published',
+    publishedAt: '2026-12-18T22:49:44Z',
+    url: 'https://github.com/anti00noir/nooksuite/releases/tag/nookedit-v0.3.0',
+    summary:
+      'The interactive editing UX slice: explicit Read/Edit mode, a unified properties bar, inline typing, document search, and one undo/redo stack across PDF edits.',
+    items: [
+      'PDFs open in Read mode; Edit mode reveals annotation tools, inline inputs, properties, and page operations.',
+      'One properties bar serves selected annotations and text lines, and selecting one kind clears the other.',
+      'Text boxes and text lines can be typed in place on the page, synced with the properties bar.',
+      'Find (Ctrl+F) searches planned pages and unsaved text edits case-insensitively, with highlighted matches up to 500 hits.',
+      'One undo/redo stack covers page, form, annotation, and text changes, coalescing repeated edits and clearing on save, revert, or reopen.',
+      'The installer still runs the bundled helper setup, and SHA-256 checksums are published with the unsigned build.',
+    ],
+    assets: [
+      { name: 'NookEdit_0.3.0_x64-setup.exe', href: 'https://github.com/anti00noir/nooksuite/releases/download/nookedit-v0.3.0/NookEdit_0.3.0_x64-setup.exe' },
+      { name: 'nooksuite-host-setup.exe', href: 'https://github.com/anti00noir/nooksuite/releases/download/nookedit-v0.3.0/nooksuite-host-setup.exe' },
+      { name: 'SHA256SUMS.txt', href: 'https://github.com/anti00noir/nooksuite/releases/download/nookedit-v0.3.0/SHA256SUMS.txt' },
+    ],
+    checksum: '06dd0713b2e7aeff4a6445a6966b4bb85514a575ae2ebd252f1449e63f9f29a7',
+  },
+  {
     id: 'nookedit-0.2.0',
     tool: 'nookedit',
     version: '0.2.0',
