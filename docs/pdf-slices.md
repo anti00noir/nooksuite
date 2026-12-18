@@ -8,15 +8,29 @@ rewrites. A slice lands on `master` through a pull request, bumps NookEdit's
 minor version while it is in the `0.x` range, and is published with its own
 `nookedit-vX.Y.Z` tag when it is ready.
 
+## Branch workflow
+
+- Start each slice from an up-to-date `master` on its own `feat/pdf-*` branch;
+  do not stack slices or mix them in one pull request.
+- Keep the slice's design notes, decisions, test coverage, and status in this
+  file, and record the user-visible change in `CHANGELOG.md`. Update
+  `docs/architecture.md` and `docs/deferred-work.md` when behavior or limits
+  change.
+- Run the workspace tests, Rust tests, version check, desktop build, and the
+  debug headless check before opening the pull request.
+- Merge with a squash merge after CI is green, delete the branch, then cut the
+  release tag from `master` only when publishing. The next slice starts from
+  the merged `master`, not from the previous slice branch.
+
 ## Slice plan
 
 | # | Slice | Branch | Version | Status |
 | --- | --- | --- | --- | --- |
-| 1 | Signatures and annotation properties | `feat/pdf-signatures` | 0.2.0 | Implemented for 0.2.0 |
-| 2 | Interactive editing UX | planned | — | Planned |
-| 3 | Page operations and inline form filling | planned | — | Planned |
-| 4 | True redaction | planned | — | Planned |
-| 5 | Encryption, certificate signatures, compression, metadata | planned | — | Later |
+| 1 | Signatures and annotation properties | `feat/pdf-signatures` | 0.2.0 | Merged in #19; release pending |
+| 2 | Interactive editing UX | `feat/pdf-editing-ux` | 0.3.0 | Planned |
+| 3 | Page operations and inline form filling | `feat/pdf-page-ops` | 0.4.0 | Planned |
+| 4 | True redaction | `feat/pdf-redaction` | 0.5.0 | Planned |
+| 5 | Encryption, certificate signatures, compression, metadata | `feat/pdf-security-metadata` | 0.6.0 | Later |
 
 ### Slice 1 — Signatures (NookEdit 0.2.0)
 
