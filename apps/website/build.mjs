@@ -342,7 +342,10 @@ function markerHtml(key, page, title, description) {
     const kind = key.slice(0, separator);
     const argument = key.slice(separator + 1);
 
-    if (kind === 'status') return statusHtml(toolById(argument));
+    if (kind === 'status') {
+      const tool = toolById(argument);
+      return `${statusHtml(tool)} <span class="muted">v${escapeHtml(tool.version)}</span>`;
+    }
     if (kind === 'status-line') return statusLineHtml(toolById(argument));
     if (kind === 'spec') return specHtml(toolById(argument));
     if (kind === 'install') return installHtml(toolById(argument));
