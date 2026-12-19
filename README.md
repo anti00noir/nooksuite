@@ -186,6 +186,11 @@ rebuild; recording a release is one entry in `releases.js` plus
 `npm run build -w @nooksuite/website`, which also regenerates `sitemap.xml`,
 `robots.txt`, and the Atom feed at `releases.xml`.
 
+Screenshots for the site and portfolio are captured from a synthetic demo
+library so no personal files or paths appear. The seed generator, mock upload
+page, CDP capture scripts, and 1600×1000 processor live in
+[`tools/screenshot-demo/`](tools/screenshot-demo/README.md).
+
 The browser tools have no runtime dependencies; the extension ships only its
 own code and bundled `@nooksuite/core` logic. `esbuild` is the only build tool,
 and unit tests use Node's built-in test runner with `fake-indexeddb`. Rust tests

@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Harbor &amp; Pine — Client portal</title>
+<style>
+  :root {
+    --ink: #12211f;
+    --body: #33413f;
+    --muted: #6d7c79;
+    --line: #e2e5de;
+    --paper: #f7f5ef;
+    --card: #ffffff;
+    --pine: #1f5f52;
+    --pine-dark: #16483e;
+    --sand: #d9b77a;
+    --sand-soft: #f6ecd7;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--paper);
+    color: var(--body);
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 36px;
+    height: 72px;
+    padding: 0 56px;
+    background: #0f2725;
+    color: #f2efe6;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 21px;
+    letter-spacing: 0.01em;
+    white-space: nowrap;
+  }
+
+  .brand small {
+    font-family: 'Segoe UI', sans-serif;
+    font-size: 10px;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #a8bfb8;
+    margin-left: 2px;
+    transform: translateY(2px);
+  }
+
+  .brand svg { display: block; }
+
+  nav {
+    display: flex;
+    gap: 28px;
+    font-size: 13.5px;
+    color: #b9cac5;
+  }
+
+  nav a { color: inherit; text-decoration: none; padding: 6px 0; }
+  nav a.active { color: #ffffff; box-shadow: inset 0 -2px 0 var(--sand); }
+
+  .account {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13px;
+    color: #d6e0dc;
+  }
+
+  .avatar {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: #2c5b51;
+    color: #f5f1e6;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+
+  main {
+    display: grid;
+    grid-template-columns: minmax(0, 700px) 300px;
+    gap: 32px;
+    width: min(1032px, calc(100vw - 96px));
+    margin: 56px auto 0;
+    align-items: start;
+  }
+
+  .eyebrow {
+    margin: 0 0 8px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--pine);
+  }
+
+  h1 {
+    margin: 0 0 10px;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-weight: 400;
+    font-size: 34px;
+    line-height: 1.15;
+    color: var(--ink);
+  }
+
+  .lede {
+    margin: 0 0 28px;
+    max-width: 34em;
+    color: var(--muted);
+    font-size: 15px;
+  }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    box-shadow: 0 1px 2px rgba(18, 33, 31, 0.04), 0 10px 30px rgba(18, 33, 31, 0.05);
+  }
+
+  .upload-card { padding: 26px 28px 28px; }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 18px;
+  }
+
+  .card-head h2 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .pill {
+    font-size: 11.5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--sand-soft);
+    color: #7a5a21;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .dropzone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 186px;
+    padding: 22px;
+    border: 1.5px dashed #c6cdc2;
+    border-radius: 12px;
+    background: #fbfaf6;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+
+  .dropzone:hover { border-color: var(--pine); background: #f5f8f4; }
+
+  .dropzone strong { color: var(--ink); font-weight: 600; }
+  .dropzone span.hint { font-size: 12.5px; color: var(--muted); }
+
+  .dropzone .icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: #e7f0ec;
+    color: var(--pine);
+    margin-bottom: 4px;
+  }
+
+  #documents {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .attached {
+    list-style: none;
+    margin: 16px 0 0;
+    padding: 0;
+    display: grid;
+    gap: 10px;
+  }
+
+  .attached li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    border: 1px solid #d7e2d8;
+    border-radius: 10px;
+    background: #f6faf6;
+  }
+
+  .file-badge {
+    width: 38px;
+    height: 38px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    background: #1f5f52;
+    color: #f7f4ea;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    flex: none;
+  }
+
+  .file-info { display: grid; min-width: 0; }
+  .file-info strong { color: var(--ink); font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .file-info small { color: var(--muted); font-size: 12px; }
+
+  .attached .ok {
+    margin-left: auto;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--pine);
+    white-space: nowrap;
+  }
+
+  .form-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 14px;
+    margin-top: 22px;
+  }
+
+  .field { display: grid; gap: 6px; flex: 1; }
+  .field label { font-size: 11.5px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+
+  select {
+    height: 42px;
+    padding: 0 12px;
+    border: 1px solid #d6dbd2;
+    border-radius: 9px;
+    background: #fff;
+    color: var(--ink);
+    font: inherit;
+    font-size: 14px;
+  }
+
+  .primary {
+    height: 42px;
+    padding: 0 20px;
+    border: 0;
+    border-radius: 9px;
+    background: var(--pine);
+    color: #fdfbf5;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .primary:hover { background: var(--pine-dark); }
+
+  .note {
+    margin: 16px 0 0;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+
+  aside { display: grid; gap: 18px; }
+
+  .side-card { padding: 22px 22px 24px; }
+
+  .side-card h3 {
+    margin: 0 0 12px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .project {
+    font-family: Georgia, serif;
+    font-size: 20px;
+    color: var(--ink);
+    line-height: 1.25;
+    margin-bottom: 6px;
+  }
+
+  .side-card p { margin: 0; font-size: 13.5px; color: var(--muted); }
+
+  .meta-list {
+    list-style: none;
+    margin: 18px 0 0;
+    padding: 18px 0 0;
+    border-top: 1px solid var(--line);
+    display: grid;
+    gap: 10px;
+    font-size: 13px;
+  }
+
+  .meta-list li { display: flex; justify-content: space-between; gap: 12px; }
+  .meta-list span:first-child { color: var(--muted); }
+  .meta-list span:last-child { color: var(--ink); font-weight: 600; text-align: right; }
+
+  .activity { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; font-size: 13.5px; }
+  .activity li { display: grid; gap: 1px; }
+  .activity time { font-size: 11.5px; color: var(--muted); }
+  .activity strong { color: var(--ink); font-weight: 600; }
+
+  footer {
+    width: min(1032px, calc(100vw - 96px));
+    margin: 40px auto 0;
+    padding: 18px 0 28px;
+    border-top: 1px solid var(--line);
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--muted);
+  }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#d9b77a" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 3 7 10h3L6 16h12l-4-6h3L12 3Z"></path>
+        <path d="M12 16v5"></path>
+      </svg>
+      Harbor &amp; Pine <small>Coffee Co.</small>
+    </div>
+    <nav aria-label="Portal">
+      <a href="#" class="active">Documents</a>
+      <a href="#">Invoices</a>
+      <a href="#">Project</a>
+    </nav>
+    <div class="account"><span class="avatar">MR</span> Morgan Reyes</div>
+  </header>
+
+  <main>
+    <div>
+      <p class="eyebrow">Client portal</p>
+      <h1>Send a document</h1>
+      <p class="lede">Share signed agreements, invoices, and project files directly with the Northwind Studio team.</p>
+
+      <section class="card upload-card" aria-labelledby="uploadTitle">
+        <div class="card-head">
+          <h2 id="uploadTitle">Upload a file</h2>
+          <span class="pill">Website refresh · Phase one</span>
+        </div>
+
+        <form id="upload-form">
+          <label class="dropzone" for="documents" id="dropzone">
+            <span class="icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 16V4"></path>
+                <path d="m7 9 5-5 5 5"></path>
+                <path d="M5 20h14"></path>
+              </svg>
+            </span>
+            <span><strong>Choose a file</strong> or drag it here</span>
+            <span class="hint">PDF, images, or text — up to 25 MB</span>
+          </label>
+          <input id="documents" name="documents" type="file" accept=".pdf,.png,.jpg,.jpeg,.txt,.md" />
+
+          <ul class="attached" id="attached" hidden aria-label="Attached files"></ul>
+
+          <div class="form-row">
+            <div class="field">
+              <label for="kind">Document type</label>
+              <select id="kind" name="kind">
+                <option>Signed agreement</option>
+                <option>Invoice</option>
+                <option>Project brief</option>
+                <option>Other</option>
+              </select>
+            </div>
+            <button type="submit" class="primary">Send to Northwind Studio</button>
+          </div>
+        </form>
+        <p class="note">Files you add here are only sent when you press <em>Send to Northwind Studio</em>.</p>
+      </section>
+    </div>
+
+    <aside>
+      <section class="card side-card" aria-labelledby="projectTitle">
+        <h3 id="projectTitle">Current project</h3>
+        <div class="project">Website refresh, phase one</div>
+        <p>Northwind Studio · Agreement NW-2026-014</p>
+        <ul class="meta-list">
+          <li><span>Kickoff</span><span>16 March 2026</span></li>
+          <li><span>Launch window</span><span>27–30 April 2026</span></li>
+          <li><span>Studio contact</span><span>Avery Lane</span></li>
+        </ul>
+      </section>
+
+      <section class="card side-card" aria-labelledby="activityTitle">
+        <h3 id="activityTitle">Recent activity</h3>
+        <ul class="activity">
+          <li><time>18 Dec 2026</time><strong>Project brief updated</strong><span>by Avery Lane</span></li>
+          <li><time>17 Dec 2026</time><strong>Checklist shared</strong><span>by Northwind Studio</span></li>
+          <li><time>15 Dec 2026</time><strong>Services agreement added</strong><span>by Morgan Reyes</span></li>
+        </ul>
+      </section>
+    </aside>
+  </main>
+
+  <footer>
+    <span>© 2026 Harbor &amp; Pine Coffee Co.</span>
+    <span>Portal by Northwind Studio</span>
+  </footer>
+
+  <script>
+    const input = document.getElementById('documents');
+    const list = document.getElementById('attached');
+    const dropzone = document.getElementById('dropzone');
+    const form = document.getElementById('upload-form');
+    const kind = document.getElementById('kind');
+
+    function formatSize(bytes) {
+      if (bytes < 1024) return `${bytes} B`;
+      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+      return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+    }
+
+    function badgeFor(name) {
+      const ext = (name.split('.').pop() || '').toLowerCase();
+      if (ext === 'pdf') return 'PDF';
+      if (['png', 'jpg', 'jpeg'].includes(ext)) return 'IMG';
+      if (['txt', 'md'].includes(ext)) return 'TXT';
+      return ext.slice(0, 4).toUpperCase() || 'FILE';
+    }
+
+    function render(files) {
+      list.replaceChildren();
+      if (!files || files.length === 0) {
+        list.hidden = true;
+        dropzone.style.display = '';
+        return;
+      }
+      for (const file of files) {
+        const li = document.createElement('li');
+        const badge = document.createElement('span');
+        badge.className = 'file-badge';
+        badge.textContent = badgeFor(file.name);
+        const info = document.createElement('span');
+        info.className = 'file-info';
+        const strong = document.createElement('strong');
+        strong.textContent = file.name;
+        const small = document.createElement('small');
+        small.textContent = `${formatSize(file.size)} · attached`;
+        info.append(strong, small);
+        const ok = document.createElement('span');
+        ok.className = 'ok';
+        ok.textContent = 'Ready to send';
+        li.append(badge, info, ok);
+        list.append(li);
+      }
+      list.hidden = false;
+      dropzone.style.display = 'none';
+
+      const name = files[0].name.toLowerCase();
+      if (name.includes('agreement')) kind.value = 'Signed agreement';
+      else if (name.includes('invoice')) kind.value = 'Invoice';
+      else if (name.includes('brief')) kind.value = 'Project brief';
+    }
+
+    input.addEventListener('change', () => render(input.files));
+
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const ok = list.querySelector('.ok');
+      if (ok) ok.textContent = 'Sent — thank you';
+    });
+  </script>
+</body>
+</html>
