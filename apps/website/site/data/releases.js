@@ -8,6 +8,30 @@
 
 export const releases = [
   {
+    id: 'nookedit-0.4.0',
+    tool: 'nookedit',
+    version: '0.4.0',
+    status: 'published',
+    publishedAt: '2026-12-20T20:07:55Z',
+    url: 'https://github.com/anti00noir/nooksuite/releases/tag/nookedit-v0.4.0',
+    summary:
+      'The page-operations slice: insert blank, PDF, or image pages, extract selected pages, merge with file order and page ranges, and fill AcroForm widgets directly on the page.',
+    items: [
+      'Insert blank pages with a custom size and count, pages from another PDF by range, or PNG/JPEG images from Edit mode, before or after the current page, at the start, or at the end.',
+      'Inserted pages preview on the canvas and in thumbnails and can be rotated, moved, duplicated, deleted, and undone before saving.',
+      'Extract checked pages into a new library PDF with All, None, Odd, and Even shortcuts, keeping current order and pending edits.',
+      'Merge PDFs in a chosen file order with an optional page range per file; empty fields include every page.',
+      'Fill AcroForm text, checkbox, radio, and choice widgets directly on the page with Edit mode\'s Fill on page toggle, sharing values and undo history with the Form panel.',
+      'The installer still runs the bundled helper setup, and SHA-256 checksums are published with the unsigned build.',
+    ],
+    assets: [
+      { name: 'NookEdit_0.4.0_x64-setup.exe', href: 'https://github.com/anti00noir/nooksuite/releases/download/nookedit-v0.4.0/NookEdit_0.4.0_x64-setup.exe' },
+      { name: 'nooksuite-host-setup.exe', href: 'https://github.com/anti00noir/nooksuite/releases/download/nookedit-v0.4.0/nooksuite-host-setup.exe' },
+      { name: 'SHA256SUMS.txt', href: 'https://github.com/anti00noir/nooksuite/releases/download/nookedit-v0.4.0/SHA256SUMS.txt' },
+    ],
+    checksum: '280cc015237434303b2400ad5a49d17bf2fc11dea10ec689570a75909a200f30',
+  },
+  {
     id: 'nookedit-0.3.0',
     tool: 'nookedit',
     version: '0.3.0',
