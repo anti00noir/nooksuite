@@ -35,24 +35,28 @@ paragraph or page reflow.
 
 NookEdit is at **Phase 5**: the desktop app opens a library folder, imports
 documents, and opens them for editing. The library supports search, type
-filters, sorting, multi-select, bulk delete, and PDF merging. Text and Markdown
-use CodeMirror (with a Markdown preview), PDFs use a pdf.js viewer with an
-explicit Read/Edit mode, a thumbnail grid for rotating, reordering,
-duplicating, and deleting pages, form filling, note, text-markup, ink, text-box,
-and signature annotations, in-place line text editing, inline typing, document
-search, and one unified undo/redo stack across page, form, annotation, and text
-changes. Every format can be exported, the interface has dark
-and light themes, and `?` opens the keyboard shortcut list. Deferred work and
-known limits are tracked in [`docs/deferred-work.md`](docs/deferred-work.md).
+filters, sorting, multi-select, bulk delete, and PDF merging with order and
+page ranges. Text and Markdown use CodeMirror (with a Markdown preview), PDFs
+use a pdf.js viewer with an explicit Read/Edit mode, a thumbnail grid for
+inserting, rotating, reordering, duplicating, and deleting pages, page
+extraction, form filling on the page or from the side panel, note,
+text-markup, ink, text-box, and signature annotations, in-place line text
+editing, inline typing, document search, and one unified undo/redo stack
+across page, form, annotation, and text changes. Every format can be exported,
+the interface has dark and light themes, and `?` opens the keyboard shortcut
+list. Deferred work and known limits are tracked in
+[`docs/deferred-work.md`](docs/deferred-work.md).
 The on-disk format is specified in
 [`docs/library-format.md`](docs/library-format.md). NookBin now reads the same
 library through the native messaging host in `tools/nookedit/host` and falls
-back to IndexedDB when the host is not installed. PDF form filling plus movable
-notes, movable or resizable text-markup annotations, drawable ink, movable,
-resizable, editable text boxes, typed/drawn/uploaded signatures with saved
-reusables, a unified selection/properties bar, explicit flatten-on-export, and
-in-place line text edits are available in NookEdit. The PDF slice plan and
-decisions live in [`docs/pdf-slices.md`](docs/pdf-slices.md). See
+back to IndexedDB when the host is not installed. PDF form filling on the page
+or in the side panel, blank/external/image page insertion, page extraction,
+ordered and ranged PDF merging, movable notes, movable or resizable
+text-markup annotations, drawable ink, movable, resizable, editable text boxes,
+typed/drawn/uploaded signatures with saved reusables, a unified
+selection/properties bar, explicit flatten-on-export, and in-place line text
+edits are available in NookEdit. The PDF slice plan and decisions live in
+[`docs/pdf-slices.md`](docs/pdf-slices.md). See
 [`docs/architecture.md`](docs/architecture.md) for how
 the pieces fit together and
 [`docs/spikes/p0/README.md`](docs/spikes/p0/README.md) for the feasibility

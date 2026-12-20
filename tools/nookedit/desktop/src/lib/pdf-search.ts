@@ -127,6 +127,8 @@ export async function searchPdfText(
 
   for (let planIndex = 0; planIndex < plan.length; planIndex += 1) {
     const entry = plan[planIndex];
+    // Inserted pages have no text in the source PDF to search.
+    if (entry.insert) continue;
     let sourceLines = cache.get(entry.source);
     if (!sourceLines) {
       const page = await pdf.getPage(entry.source + 1);

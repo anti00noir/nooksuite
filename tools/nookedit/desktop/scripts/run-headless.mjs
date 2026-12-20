@@ -457,30 +457,75 @@ if (report.pdfPageOps) {
   }
 }
 
+if (report.pdfPageOpsError) {
+  process.exitCode = 1;
+  console.error(`pdf page ops error: ${report.pdfPageOpsError}`);
+}
+
+if (report.pdfInserts) {
+  const {
+    pages,
+    sizes,
+    rotations,
+    orderOk,
+    imagePainted,
+    insertUndo,
+    allInsertOk,
+  } = report.pdfInserts;
+  console.log(
+    `pdf inserts: pages=${pages} sizes=[${sizes.join(',')}] ` +
+      `rotations=[${rotations.join(',')}] order=${orderOk} ` +
+      `image=${imagePainted} undo=${insertUndo} allInserts=${allInsertOk}`,
+  );
+
+  if (!orderOk || !imagePainted || !insertUndo || !allInsertOk) {
+    process.exitCode = 1;
+    console.error('pdf insert check failed');
+  }
+}
+
+if (report.pdfInsertsError) {
+  process.exitCode = 1;
+  console.error(`pdf inserts error: ${report.pdfInsertsError}`);
+}
+
 if (report.pdfForms) {
   const {
     fieldCount,
     values,
+    widgetGeometry,
+    widgetSummary,
     formSaved,
     rotationAfterPageEdit,
+    insertedWithForm,
     fieldsAfterPageEdit,
     annotationWithForm,
     formSurvived,
   } = report.pdfForms;
   console.log(
-    `pdf forms: fields=${fieldCount} values=${JSON.stringify(values)} ` +
+    `pdf forms: fields=${fieldCount} widgets=${widgetSummary.join(',')} ` +
+      `geometry=${widgetGeometry} values=${JSON.stringify(values)} ` +
       `saved=${formSaved} rotation=${rotationAfterPageEdit} ` +
-      `fieldsAfterPageEdit=${fieldsAfterPageEdit} ` +
+      `inserted=${insertedWithForm} fieldsAfterPageEdit=${fieldsAfterPageEdit} ` +
       `annotationWithForm=${annotationWithForm} survived=${formSurvived}`,
   );
 
-  if (!formSaved || !formSurvived || rotationAfterPageEdit !== 90) {
+  if (
+    !formSaved ||
+    !formSurvived ||
+    !widgetGeometry ||
+    !insertedWithForm ||
+    rotationAfterPageEdit !== 90
+  ) {
     process.exitCode = 1;
     console.error('pdf form check failed');
   }
 }
 
-if (report.pdfFormsError) console.error(`pdf forms error: ${report.pdfFormsError}`);
+if (report.pdfFormsError) {
+  process.exitCode = 1;
+  console.error(`pdf forms error: ${report.pdfFormsError}`);
+}
 
 if (report.pdfAnnotations) {
   const {
@@ -721,11 +766,15 @@ if (report.pdfCompose) {
     importedMediaType,
     importedSize,
     importedMatches,
+    rangeListOk,
+    extractOrderOk,
+    mergeOrderOk,
   } = report.pdfCompose;
   console.log(
     `pdf compose: parts=${splitParts} first=${firstPages} second=${secondPages} ` +
       `merged=${mergedPages} imported=${JSON.stringify(importedName)} ` +
-      `type=${importedMediaType} size=${importedSize} matches=${importedMatches}`,
+      `type=${importedMediaType} size=${importedSize} matches=${importedMatches} ` +
+      `ranges=${rangeListOk} extract=${extractOrderOk} order=${mergeOrderOk}`,
   );
 
   if (
@@ -734,7 +783,10 @@ if (report.pdfCompose) {
     secondPages !== 2 ||
     mergedPages !== 3 ||
     importedMediaType !== 'application/pdf' ||
-    !importedMatches
+    !importedMatches ||
+    !rangeListOk ||
+    !extractOrderOk ||
+    !mergeOrderOk
   ) {
     process.exitCode = 1;
     console.error('pdf compose check failed');
@@ -746,8 +798,33 @@ if (report.pdfComposeError) {
   console.error(`pdf compose error: ${report.pdfComposeError}`);
 }
 
-if (report.ipcError) console.error(`ipc error: ${report.ipcError}`);
-if (report.pdfViewerError) console.error(`pdf viewer error: ${report.pdfViewerError}`);
-if (report.pdfPageOpsError) console.error(`pdf page ops error: ${report.pdfPageOpsError}`);
+if (report.ipcError) {
+  process.exitCode = 1;
+  console.error(`ipc error: ${report.ipcError}`);
+}
+if (report.pdfViewerError) {
+  process.exitCode = 1;
+  console.error(`pdf viewer error: ${report.pdfViewerError}`);
+}
+if (report.pdfPageOpsError) {
+  process.exitCode = 1;
+  console.error(`pdf page ops error: ${report.pdfPageOpsError}`);
+}
+if (report.pdfAnnotationsError) {
+  process.exitCode = 1;
+  console.error(`pdf annotations error: ${report.pdfAnnotationsError}`);
+}
+if (report.pdfSignaturesError) {
+  process.exitCode = 1;
+  console.error(`pdf signatures error: ${report.pdfSignaturesError}`);
+}
+if (report.pdfTextEditsError) {
+  process.exitCode = 1;
+  console.error(`pdf text edits error: ${report.pdfTextEditsError}`);
+}
+if (report.pdfEditingError) {
+  process.exitCode = 1;
+  console.error(`pdf editing error: ${report.pdfEditingError}`);
+}
 
 console.log(`\nTemp workspace: ${workDir}`);

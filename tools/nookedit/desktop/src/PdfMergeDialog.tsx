@@ -3,12 +3,19 @@ import { useEffect, useRef, useState } from 'react';
 import type { DocumentRecord } from './lib/api';
 import { formatSize } from './lib/format';
 
+/** One source chosen by the merge dialog, with an optional page range. */
+export type PdfMergeSelection = {
+  id: string;
+  /** Human range list such as `1-3, 5`; empty selects every page. */
+  ranges: string;
+};
+
 type Props = {
   records: DocumentRecord[];
   initialSelected?: string[];
   busy: boolean;
   onCancel: () => void;
-  onConfirm: (ids: string[]) => void;
+  onConfirm: (parts: PdfMergeSelection[]) => void;
 };
 
 export function PdfMergeDialog({
@@ -25,6 +32,7 @@ export function PdfMergeDialog({
       (initialSelected ?? []).filter((id) => available.has(id)),
     );
   });
+  const [ranges, setRanges] = useState<Record<string, string>>({});
   const cancelRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -64,7 +72,11 @@ export function PdfMergeDialog({
   }
 
   function submit() {
-    onConfirm(order.filter((id) => selected.has(id)));
+    onConfirm(
+      order
+        .filter((id) => selected.has(id))
+        .map((id) => ({ id, ranges: (ranges[id] ?? '').trim() })),
+    );
   }
 
   return (
@@ -82,8 +94,10 @@ export function PdfMergeDialog({
       >
         <h2 id="merge-title">Merge PDFs</h2>
         <p>
-          Pick at least two PDFs. They are combined in the order shown; the
-          originals stay as they are.
+          Pick at least two PDFs. They are combined in the order shown; leave a
+          page field empty for every page, or enter ranges such as 1-3, 5. The
+          originals stay as they are. Outlines and AcroForm definitions are not
+          copied into the merged file.
         </p>
 
         <ul className="merge-list">
@@ -101,6 +115,21 @@ export function PdfMergeDialog({
                 </span>
                 <span className="merge-size">{formatSize(record.size)}</span>
               </label>
+              <input
+                className="merge-range"
+                type="text"
+                value={ranges[record.id] ?? ''}
+                placeholder="All pages"
+                aria-label={`Pages from ${record.name}`}
+                title="Pages to include, e.g. 1-3, 5"
+                onChange={(event) =>
+                  setRanges((current) => ({
+                    ...current,
+                    [record.id]: event.target.value,
+                  }))
+                }
+                disabled={busy || !selected.has(record.id)}
+              />
               <div className="merge-order">
                 <button
                   type="button"

@@ -1,6 +1,6 @@
 # NookEdit PDF slices
 
-Last updated: 2026-12-19
+Last updated: 2026-12-20
 
 NookEdit's PDF work ships one slice at a time, one branch per slice, so each
 change can be reviewed, tested, and released without mixing unrelated PDF
@@ -28,7 +28,7 @@ minor version while it is in the `0.x` range, and is published with its own
 | --- | --- | --- | --- | --- |
 | 1 | Signatures and annotation properties | `feat/pdf-signatures` | 0.2.0 | Released 2026-12-18 |
 | 2 | Interactive editing UX | `feat/pdf-editing-ux` | 0.3.0 | Released 2026-12-19 |
-| 3 | Page operations and inline form filling | `feat/pdf-page-ops` | 0.4.0 | Planned |
+| 3 | Page operations and inline form filling | `feat/pdf-page-ops` | 0.4.0 | Implemented, pending release |
 | 4 | True redaction | `feat/pdf-redaction` | 0.5.0 | Planned |
 | 5 | Encryption, certificate signatures, compression, metadata | `feat/pdf-security-metadata` | 0.6.0 | Later |
 
@@ -168,11 +168,81 @@ Tests for this slice:
   signatures, text edits, compose, and the desktop build and workspace tests
   cover the save/export paths the unified history restores.
 
-### Slice 3 — Page operations and inline form filling (planned)
+### Slice 3 — Page operations and inline form filling (NookEdit 0.4.0)
 
-Insert blank pages or pages from another PDF or images, extract selected pages,
-and merge with chosen order/ranges; fill AcroForm fields directly on the page
-rather than only from the side panel.
+Implemented on `feat/pdf-page-ops`. PDFs can gain blank, external, and image
+pages, export selected pages, merge with page ranges, and fill AcroForm widgets
+directly on the page.
+
+What ships:
+
+- **Insert pages.** In Edit mode, **Insert** adds blank pages (custom size and
+  count), selected pages from another PDF with `1-3, 6` page ranges, or
+  PNG/JPEG images fitted to pages. Pages are inserted before or after the
+  current page, at the start, or at the end. Inserted pages preview on the
+  canvas and in lazy thumbnails, and can be rotated, moved, duplicated,
+  deleted, and undone like source pages before saving.
+- **Extract pages.** **Extract** selects pages from the current plan with
+  checkboxes plus All/None/Odd/Even shortcuts and creates a new library PDF
+  (`<name> - extracted.pdf`) in the current page order, including pending
+  page, annotation, and text edits.
+- **Ordered, ranged merging.** The library **Merge PDFs** dialog reorders
+  selected files and accepts a page range per file; an empty field includes
+  every page. Invalid ranges report the file name.
+- **Inline form filling.** Edit mode's **Fill on page** toggle overlays native
+  text inputs, textareas, checkboxes, radio buttons, and selects on the current
+  page at each AcroForm widget's rectangle. The overlay shares values and the
+  unified undo/redo stack with the side Form panel.
+
+Decisions:
+
+- Inserted plan entries use `source: -1` and carry a `PageInsert` (`blank`,
+  `pdf`, or `image`). They join the page plan's rotate/move/duplicate/delete/
+  undo actions. External PDF documents are loaded once per shared byte array
+  for previews; images are fitted into their page boxes with aspect ratio
+  preserved.
+- Saving extracts source pages first with pdf.js `extractPages()` (keeping
+  AcroForm and outlines), then interleaves inserted pages with pdf-lib
+  `insertPage`. Plans made only of inserted pages start from a blank pdf-lib
+  document. Extra rotations still apply by plan index. On Save, the viewer
+  resets its plan so inserted pages become regular source pages.
+- An inserted page is preview-only until saved: text editing, search,
+  annotations, inline forms, and hit targets apply to source pages. After Save
+  its content is part of the rewritten PDF and is edited like any other page.
+- `parsePageRangeList()` parses 1-based comma-separated pages and inclusive
+  ranges into zero-based page indices; an empty input selects every page,
+  written order and repeats are preserved, and non-positive or malformed
+  tokens are rejected. Out-of-range endpoints clamp to the document.
+  `mergePdfParts()` uses per-source indices and `extractPdfPages()` copies the
+  selected plan pages with pdf-lib `copyPages()` into a new document.
+- `readFormFields()` now records each widget's PDF-space rectangle and radio
+  button widget, so `PdfFormOverlay` can convert widget boxes to viewport
+  coordinates with `rectToViewport()`. While inline filling is active, pdf.js
+  skips those widget appearances on the canvas so they are not drawn twice.
+- Insert, extract, and merge share pdf-lib's page-copy limit: page content,
+  rotations, and page annotations are copied, but document-level catalog data
+  such as outlines and AcroForm definitions is not carried into the new copies.
+
+Tests for this slice:
+
+- The Tauri/WebView2 headless run inserts a blank page, a page from another
+  PDF, and a generated PNG page into a plan, rotates source and inserted pages,
+  saves through the binary IPC path, reopens the bytes with pdf.js, and checks
+  order, page boxes, rotations, extracted text, and painted image pixels. It
+  also checks insert undo and an all-insert plan from a blank pdf-lib document,
+  reporting `pdfInserts`.
+- Compose checks parse valid and invalid page-range lists, extract pages in a
+  custom order, and merge ordered per-source ranges, alongside the existing
+  split/merge/import check, reporting `pdfCompose`.
+- Form checks confirm every fixture widget has an in-page rectangle, radio
+  groups list both widgets, and the viewer's PDF-to-viewport conversion lands
+  on the name field. They also rotate the form page, insert a blank page, and
+  add a note in one save, verifying the form widgets/values, rotation, inserted
+  page, and annotation survive, reporting `pdfForms`.
+- Type check, production build, workspace tests, and version checks cover the
+  new dialogs, libraries, and styles. Existing page, form, annotation,
+  signature, text-edit, search, history, and compose headless checks remain
+  green.
 
 ### Slice 4 — True redaction (planned)
 

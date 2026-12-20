@@ -20,7 +20,10 @@ import type {
 } from 'pdfjs-dist';
 
 import { PdfAnnotationPanel } from './PdfAnnotationPanel';
+import { PdfExtractDialog } from './PdfExtractDialog';
+import { PdfFormOverlay } from './PdfFormOverlay';
 import { PdfFormPanel } from './PdfFormPanel';
+import { PdfInsertDialog } from './PdfInsertDialog';
 import { PdfPropertiesBar } from './PdfPropertiesBar';
 import { PdfSearchBar } from './PdfSearchBar';
 import { PdfSplitDialog } from './PdfSplitDialog';
@@ -37,8 +40,10 @@ import {
   AnnotateIcon,
   BackIcon,
   ChevronRightIcon,
+  ExportIcon,
   FormIcon,
   GridIcon,
+  ImportIcon,
   RedoIcon,
   RevertIcon,
   SearchIcon,
@@ -54,7 +59,11 @@ import { api, type DocumentRecord } from './lib/api';
 import { describeError } from './lib/errors';
 import { hasOpenDialog } from './lib/keyboard';
 import { pdfjs } from './lib/pdf';
-import { splitPdfBytes, type PageRange } from './lib/pdf-compose';
+import {
+  extractPdfPages,
+  splitPdfBytes,
+  type PageRange,
+} from './lib/pdf-compose';
 import {
   createInkDraft,
   createMarkupDraft,
@@ -114,10 +123,12 @@ import {
 } from './lib/pdf-history';
 import {
   buildEditedPdfBytes,
+  insertedEntry,
   isIdentityPlan,
   pageRotation,
   planReducer,
   type PageEntry,
+  type PageInsert,
   type PlanAction,
   type SavedAnnotationChange,
 } from './lib/pdf-pages';
@@ -143,6 +154,16 @@ const THUMB_MAX_HEIGHT = 176;
 
 function hasMove(move: AnnotationMove | undefined): move is AnnotationMove {
   return !!move && (Math.abs(move.dx) > 0.01 || Math.abs(move.dy) > 0.01);
+}
+
+/** Displayed page box for an inserted page, after its plan rotation. */
+function insertPageSize(entry: PageEntry): { width: number; height: number } {
+  const insert = entry.insert;
+  if (!insert) return { width: 0, height: 0 };
+  const swapped = ((entry.rotation % 360) + 360) % 180 !== 0;
+  return swapped
+    ? { width: insert.height, height: insert.width }
+    : { width: insert.width, height: insert.height };
 }
 
 function toSavedChange(
@@ -272,6 +293,10 @@ export function PdfViewer({
   const [textDraft, setTextDraft] = useState('');
   const [splitOpen, setSplitOpen] = useState(false);
   const [splitBusy, setSplitBusy] = useState(false);
+  const [insertOpen, setInsertOpen] = useState(false);
+  const [extractOpen, setExtractOpen] = useState(false);
+  const [extractBusy, setExtractBusy] = useState(false);
+  const [inlineForm, setInlineForm] = useState(true);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -389,6 +414,31 @@ export function PdfViewer({
       }))
       .filter((field) => field.page >= 0);
   }, [fields, plan]);
+
+  // Widgets for the source page currently on the canvas, for direct filling.
+  const inlineFields = useMemo(
+    () =>
+      visibleFields.filter((field) =>
+        field.widgets.some((widget) => widget.page === entry?.source),
+      ),
+    [visibleFields, entry?.source],
+  );
+  const inlineFormActive =
+    viewMode === 'edit' &&
+    tool === 'select' &&
+    inlineForm &&
+    !entry?.insert &&
+    inlineFields.length > 0;
+  const inlineWidgetIds = useMemo(() => {
+    const ids = new Set<string>();
+    if (!inlineFormActive) return ids;
+    for (const field of inlineFields) {
+      for (const widget of field.widgets) {
+        if (widget.page === entry?.source) ids.add(widget.id);
+      }
+    }
+    return ids;
+  }, [inlineFormActive, inlineFields, entry?.source]);
 
   // Existing annotations keep their source page, so map them into the current
   // plan the same way as form fields. Drafts already point at a plan entry.
@@ -555,6 +605,9 @@ export function PdfViewer({
     setFormValues({});
     setSavedFormValues({});
     setShowForm(false);
+    setInsertOpen(false);
+    setExtractOpen(false);
+    setInlineForm(true);
     setAnnotations([]);
     setDrafts([]);
     setSavedEdits({});
@@ -652,6 +705,7 @@ export function PdfViewer({
       const task = taskRef.current;
       taskRef.current = null;
       void task?.destroy();
+      destroyInsertedDocuments();
     },
     [],
   );
@@ -696,6 +750,15 @@ export function PdfViewer({
   useEffect(() => {
     if (!pdf || !entry) return;
 
+    // Inserted pages have no page proxy in the source document. The render
+    // branch below draws their blank or image preview from the entry itself.
+    if (entry.insert) {
+      setLoading(false);
+      setActive(null);
+      setBaseSize(insertPageSize(entry));
+      return;
+    }
+
     let cancelled = false;
 
     void pdf
@@ -717,7 +780,7 @@ export function PdfViewer({
     return () => {
       cancelled = true;
     };
-  }, [pdf, entry?.source, entry?.rotation, onError]);
+  }, [pdf, entry, onError]);
 
   useEffect(() => {
     if (!showText || !active || !entry) {
@@ -826,6 +889,8 @@ export function PdfViewer({
       } catch {
         // Keep rendering the page even if its annotation list cannot be read.
       }
+      // Inline form controls replace the widget appearances on the canvas.
+      for (const id of inlineWidgetIds) overlayIds.add(id);
       if (cancelled) return;
 
       let skipDepth = 0;
@@ -872,7 +937,7 @@ export function PdfViewer({
       cancelled = true;
       task?.cancel();
     };
-  }, [active, scale, mode, onError]);
+  }, [active, scale, mode, onError, inlineWidgetIds]);
 
   const buildBytes = useCallback(async (flatten = false) => {
     if (!pdf) throw new Error('The PDF is still loading.');
@@ -994,6 +1059,55 @@ export function PdfViewer({
       onError(describeError(cause));
     } finally {
       setSplitBusy(false);
+      setBusy(false);
+    }
+  }
+
+  function insertPages(inserts: PageInsert[], position: number) {
+    if (busy || viewMode !== 'edit' || inserts.length === 0) return;
+    const entries = inserts.map((insert) => insertedEntry(insert));
+    changePlan({ type: 'insert', index: position, entries });
+    setInsertOpen(false);
+    setMode('single');
+    // goTo() clamps against the plan length from this render, which is one
+    // reducer update behind, so clamp against the new total directly.
+    const totalPages = pageCount + entries.length;
+    const target = Math.min(totalPages, Math.max(1, position + 1));
+    setPageNumber(target);
+    setPageDraft(String(target));
+    onNotice(
+      `Inserted ${entries.length} page${entries.length === 1 ? '' : 's'}.`,
+    );
+  }
+
+  async function extractPages(indices: number[]) {
+    if (!pdf || indices.length === 0) return;
+
+    setExtractBusy(true);
+    setBusy(true);
+
+    try {
+      const data = await buildBytes();
+      const bytes = await extractPdfPages(data, indices);
+      const base = record.name.replace(/\.pdf$/i, '');
+      const created = await api.importBytes(
+        root,
+        `${base} - extracted.pdf`,
+        'application/pdf',
+        bytes,
+      );
+
+      await onLibraryChanged();
+      setExtractOpen(false);
+      onNotice(
+        `Extracted ${indices.length} page${
+          indices.length === 1 ? '' : 's'
+        } into "${created.name}".`,
+      );
+    } catch (cause) {
+      onError(describeError(cause));
+    } finally {
+      setExtractBusy(false);
       setBusy(false);
     }
   }
@@ -1846,18 +1960,48 @@ export function PdfViewer({
             Split
           </Button>
 
+          <Button
+            variant="ghost"
+            icon={<ExportIcon />}
+            onClick={() => setExtractOpen(true)}
+            disabled={!pdf || busy}
+            title="Save selected pages from this document as a new PDF"
+          >
+            Extract
+          </Button>
+
           {viewMode === 'edit' && (
             <>
+              <Button
+                variant="ghost"
+                icon={<ImportIcon />}
+                onClick={() => setInsertOpen(true)}
+                disabled={!pdf || busy}
+                title="Insert blank pages, pages from another PDF, or images"
+              >
+                Insert
+              </Button>
+
               {visibleFields.length > 0 && (
-                <Button
-                  variant="ghost"
-                  icon={<FormIcon />}
-                  onClick={() => setShowForm((value) => !value)}
-                  aria-pressed={showForm}
-                  title="Show the fillable form fields"
-                >
-                  {showForm ? 'Hide form' : `Form (${visibleFields.length})`}
-                </Button>
+                <>
+                  <Button
+                    variant="ghost"
+                    icon={<FormIcon />}
+                    onClick={() => setShowForm((value) => !value)}
+                    aria-pressed={showForm}
+                    title="Show the fillable form fields"
+                  >
+                    {showForm ? 'Hide form' : `Form (${visibleFields.length})`}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => setInlineForm((value) => !value)}
+                    aria-pressed={inlineForm}
+                    title="Fill form fields directly on the page"
+                  >
+                    Fill on page
+                  </Button>
+                </>
               )}
 
               <Button
@@ -2081,6 +2225,23 @@ export function PdfViewer({
                 </div>
               </article>
             ))
+          ) : entry?.insert ? (
+            <>
+              <div
+                className="pdf-canvas-wrap pdf-insert-wrap"
+                style={
+                  baseSize
+                    ? {
+                        width: baseSize.width * scale,
+                        height: baseSize.height * scale,
+                      }
+                    : undefined
+                }
+              >
+                <InsertPagePreview entry={entry} scale={scale} />
+              </div>
+              {loading && <p className="pdf-loading">Loading PDF…</p>}
+            </>
           ) : (
             <>
               <div
@@ -2130,6 +2291,16 @@ export function PdfViewer({
                     onDraftChange={setTextDraft}
                     onApply={applyTextEdit}
                     onCancel={cancelTextEditing}
+                  />
+                )}
+                {viewport && inlineFormActive && entry && (
+                  <PdfFormOverlay
+                    viewport={viewport}
+                    fields={inlineFields}
+                    sourcePage={entry.source}
+                    values={formValues}
+                    busy={busy}
+                    onChange={changeFormValue}
                   />
                 )}
               </div>
@@ -2195,6 +2366,26 @@ export function PdfViewer({
           busy={splitBusy}
           onCancel={() => setSplitOpen(false)}
           onConfirm={(ranges) => void splitPdf(ranges)}
+        />
+      )}
+
+      {extractOpen && (
+        <PdfExtractDialog
+          name={record.name}
+          pageCount={plan.length}
+          busy={extractBusy}
+          onCancel={() => setExtractOpen(false)}
+          onConfirm={(indices) => void extractPages(indices)}
+        />
+      )}
+
+      {insertOpen && (
+        <PdfInsertDialog
+          pageCount={plan.length}
+          currentPage={pageNumber}
+          busy={busy}
+          onCancel={() => setInsertOpen(false)}
+          onConfirm={insertPages}
         />
       )}
 
@@ -3265,7 +3456,7 @@ function PageThumbnail({ pdf, entry }: ThumbnailProps) {
   }, []);
 
   useEffect(() => {
-    if (!pdf || !visible) return;
+    if (!pdf || !visible || entry.insert) return;
 
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -3309,7 +3500,154 @@ function PageThumbnail({ pdf, entry }: ThumbnailProps) {
       cancelled = true;
       task?.cancel();
     };
-  }, [pdf, entry.source, entry.rotation, visible]);
+  }, [pdf, entry.source, entry.rotation, entry.insert, visible]);
+
+  if (entry.insert) {
+    const size = insertPageSize(entry);
+    const scale = Math.min(
+      THUMB_MAX_WIDTH / size.width,
+      THUMB_MAX_HEIGHT / size.height,
+    );
+    return (
+      <div
+        className="pdf-thumb pdf-thumb-insert"
+        style={{ width: size.width * scale, height: size.height * scale }}
+      >
+        <InsertPagePreview entry={entry} scale={scale} />
+      </div>
+    );
+  }
 
   return <canvas ref={canvasRef} className="pdf-thumb" />;
+}
+
+/** External PDFs inserted as pages are decoded once per byte array. */
+const insertedDocuments = new WeakMap<
+  Uint8Array,
+  { generation: number; promise: Promise<PDFDocumentProxy> }
+>();
+let insertedGeneration = 0;
+const loadedInsertedTasks = new Set<
+  ReturnType<typeof pdfjs.getDocument>
+>();
+
+function loadInsertedPdf(data: Uint8Array): Promise<PDFDocumentProxy> {
+  const cached = insertedDocuments.get(data);
+  if (cached && cached.generation === insertedGeneration) return cached.promise;
+  const task = pdfjs.getDocument({ data: data.slice() });
+  const promise = task.promise;
+  insertedDocuments.set(data, { generation: insertedGeneration, promise });
+  loadedInsertedTasks.add(task);
+  return promise;
+}
+
+/** Release preview documents when the viewer closes. */
+function destroyInsertedDocuments() {
+  insertedGeneration += 1;
+  for (const task of loadedInsertedTasks) {
+    void task.destroy().catch(() => undefined);
+  }
+  loadedInsertedTasks.clear();
+}
+
+/**
+ * Preview a page that does not belong to the open PDF: a blank sheet, a page
+ * borrowed from an external PDF, or an image fitted into a page box.
+ */
+function InsertPagePreview({
+  entry,
+  scale,
+}: {
+  entry: PageEntry;
+  scale: number;
+}) {
+  const insert = entry.insert;
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const imageUrl = useMemo(() => {
+    if (insert?.kind !== 'image') return null;
+    return URL.createObjectURL(
+      new Blob([insert.data.slice()], {
+        type: insert.format === 'png' ? 'image/png' : 'image/jpeg',
+      }),
+    );
+  }, [insert]);
+
+  useEffect(
+    () => () => {
+      if (imageUrl) URL.revokeObjectURL(imageUrl);
+    },
+    [imageUrl],
+  );
+
+  useEffect(() => {
+    if (insert?.kind !== 'pdf') return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    let cancelled = false;
+    let task: RenderTask | null = null;
+
+    void (async () => {
+      const source = await loadInsertedPdf(insert.data);
+      if (cancelled) return;
+      const page = await source.getPage(insert.pageIndex + 1);
+      if (cancelled) return;
+
+      const rotation = page.rotate + entry.rotation;
+      const viewport = page.getViewport({ scale, rotation });
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+
+      canvas.width = Math.max(1, Math.floor(viewport.width * ratio));
+      canvas.height = Math.max(1, Math.floor(viewport.height * ratio));
+      canvas.style.width = `${viewport.width}px`;
+      canvas.style.height = `${viewport.height}px`;
+
+      task = page.render({
+        canvas,
+        viewport,
+        transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
+      });
+      await task.promise;
+    })().catch((cause) => {
+      if (cancelled) return;
+      const name = (cause as { name?: string } | null)?.name;
+      if (name === 'RenderingCancelledException') return;
+      console.warn('Could not render inserted PDF page', cause);
+    });
+
+    return () => {
+      cancelled = true;
+      task?.cancel();
+    };
+  }, [insert, entry.rotation, scale]);
+
+  if (!insert) return null;
+
+  if (insert.kind === 'blank') {
+    return <span className="pdf-insert-blank" aria-label="Blank page" />;
+  }
+
+  if (insert.kind === 'pdf') {
+    return <canvas ref={canvasRef} className="pdf-insert-canvas" />;
+  }
+
+  if (!imageUrl) return null;
+  const box = insertPageSize(entry);
+  const width = insert.width * scale;
+  const height = insert.height * scale;
+  return (
+    <img
+      className="pdf-insert-image"
+      src={imageUrl}
+      alt=""
+      draggable={false}
+      style={{
+        width,
+        height,
+        left: (box.width * scale - width) / 2,
+        top: (box.height * scale - height) / 2,
+        transform: `rotate(${entry.rotation}deg)`,
+      }}
+    />
+  );
 }
