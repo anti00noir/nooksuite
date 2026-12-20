@@ -30,7 +30,8 @@ fallback used by NookBin.
    Rename or delete a single document from its row menu; rename also renames
    the file on disk. Every change is written through a temp-then-rename of
    `library.json`. **Merge PDFs** combines selected PDFs into a new library
-   document; the originals stay as they are. Search, filters, selection,
+   document in the chosen order, with an optional page range per file; the
+   originals stay as they are. Search, filters, selection,
    scroll position, and keyboard focus survive opening a document and coming
    back.
 4. **Open and edit** — click a document:
@@ -58,8 +59,15 @@ fallback used by NookBin.
      fit-width, and fit-page; switch the toolbar's Read/Edit control to **Edit**
      for page edits, forms, annotations, and text editing. The Pages view shows
      thumbnails and lets you rotate, reorder, duplicate, and delete pages, with
-     Undo, Redo, and Revert. The Form panel fills text, checkbox, radio, and
-     dropdown widgets. The Annotations panel lists notes, text markup, ink,
+     Undo, Redo, and Revert. **Insert** adds blank pages, pages from another
+     PDF by range, or PNG/JPEG images before or after the current page, at the
+     start, or at the end; inserted pages can be moved, rotated, duplicated,
+     deleted, and undone like source pages, then become regular pages on Save.
+     **Extract** creates a new library document from checked pages in the
+     current page order. The Form panel fills text, checkbox, radio, and
+     dropdown widgets, and **Fill on page** overlays those controls directly on
+     the current page with shared values and undo history. The Annotations
+     panel lists notes, text markup, ink,
      text boxes, and signatures; the Note tool places a comment, the Highlight,
      Underline, Strikeout, and Squiggly tools mark a dragged area, the Draw tool
      records freehand strokes, the Text box tool places a resizable box whose

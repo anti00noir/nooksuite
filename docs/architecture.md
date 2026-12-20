@@ -276,8 +276,14 @@ than another branch in the viewer.
   page plan goes through `saveDocument()`, which writes an incremental update
   and keeps every catalog entry intact. A changed plan first bakes pending form
   values, rebuilds the page tree with `extractPages()`, then uses pdf-lib to
-  restore the `Parent` links between fields and widgets, bake extra rotations,
-  and write pending notes, text markup, ink, text boxes, and text edits.
+  restore the `Parent` links between fields and widgets, interleave inserted
+  blank, external-PDF, or image pages in plan order, bake extra rotations, and
+  write pending notes, text markup, ink, text boxes, and text edits. A plan
+  made entirely of inserted pages starts from a blank pdf-lib document.
+  Inserted entries carry `source: -1` and a `PageInsert`; they preview on the
+  canvas and in thumbnails but are preview-only until Save, when the plan
+  resets so they become regular source pages. After Save, text editing,
+  annotations, search, and inline forms apply to them normally.
   `extractPages()`
   keeps acroforms and outlines that `copyPages` dropped, but it drops field
   parents and cannot rotate. Export writes the same bytes to the chosen
@@ -288,13 +294,21 @@ than another branch in the viewer.
   flattens AcroForm fields, and removes annotation dictionaries and hidden
   markers from the exported copy only. The saved library document and the
   normal save path remain unflattened.
-  **Split** creates new library documents from the current page order, either one
-  per page or one range, by copying pages with pdf-lib and importing the result
-  through `import_bytes`. **Merge PDFs** on the library screen concatenates
-  selected PDFs in the chosen order the same way. Both operations leave the
-  originals untouched; because they use pdf-lib page copies, document-level
-  outlines and AcroForm definitions do not carry into the new files.
-  pdf-lib is loaded on demand, so it is not part of the viewer's initial chunk.
+  **Split**, **Extract**, and **Merge PDFs** create new library documents by
+  copying pages with pdf-lib and importing the result through `import_bytes`.
+  Split writes one document per page or one range; Extract takes the checked
+  pages in current page order; Merge on the library screen concatenates
+  selected PDFs in the chosen order, with an optional 1-based page range list
+  per file (`parsePageRangeList()`, empty meaning every page, written order and
+  repeats preserved). All three leave the originals untouched; because they use
+  pdf-lib page copies, document-level outlines and AcroForm definitions do not
+  carry into the new files.
+  Inline form filling places native inputs, textareas, checkboxes, radios, and
+  selects over the current page at each widget's PDF-space rectangle from
+  `readFormFields()`; values and the unified undo stack are shared with the
+  Form panel, and the canvas skips those widget appearances while the overlay
+  is active. pdf-lib is loaded on demand, so it is not part of the viewer's
+  initial chunk.
 - Images render to a canvas from an object URL. Rotate-left, rotate-right, and
   horizontal/vertical flips are preview-only; **Export** writes a new file in the
   original format (PNG, JPEG, or WebP) and leaves the library copy unchanged.
@@ -342,7 +356,8 @@ annotations cannot be rotated. The unified properties bar covers annotations
 and text-line editing, and one undo/redo stack covers page, form, annotation,
 and text changes with coalesced repeated edits; flattening annotations
 and form fields is offered only on explicit export and never changes the
-library copy.
+library copy. Inline form filling covers AcroForm widgets on source pages in
+Edit mode; inserted pages become fillable once saved.
 Text editing changes one existing horizontal line at a time, preserving its
 position and size; there is no paragraph or page reflow. It handles left-to-right
 lines only, leaves rotated, mirrored, and vertical text read-only, and draws
@@ -353,7 +368,8 @@ the old text and appends a redraw plus a hidden marker, re-saving an edited line
 adds another layer and grows the file. Free-text appearances use Helvetica at
 the point size chosen in the panel (6–72 pt, default 12 pt), so characters
 outside its WinAnsi set are drawn as `?` while the stored comment keeps them.
-Document search reads pdf.js text lines on the planned pages, not raw PDF
+Document search reads pdf.js text lines on the planned source pages (inserted
+pages have no text layer until saved), not raw PDF
 streams or OCR, so scanned image-only pages have no matches. It is a
 case-insensitive literal substring search capped at 500 hits, and match
 rectangles are estimated in proportion to the text-line box.
@@ -362,7 +378,10 @@ cryptographic signature fields are not supported. When a page is duplicated,
 its widgets and its already-saved annotations are presented on the first copy
 only, even though the rewritten PDF contains both copies. Page edits rebuild
 the document through pdf.js, so catalog features that `extractPages()` does not
-copy can still be lost.
+copy can still be lost. Inserted pages, extracted documents, and merged
+documents use pdf-lib page copies, which do not carry document-level outlines
+or AcroForm definitions; inserted pages also cannot be edited in place or
+filled until the file is saved.
 
 The editor, PDF viewer, Markdown renderer, and HTML preview are lazy-loaded; the
 library screen boots without them. Editor language packages load per document.

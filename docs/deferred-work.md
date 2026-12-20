@@ -54,6 +54,16 @@ intentionally deferred or remains a known limitation.
   first copy only, even though both copies are in the rewritten PDF.
 - **Page-tree rebuilds.** Page edits rebuild through pdf.js `extractPages()`.
   Catalog features it does not copy can be lost.
+- **Inserted pages.** Blank, external-PDF, and image pages are preview-only
+  until Save: text editing, search, annotations, and inline form controls do
+  not apply to them beforehand, though they can be moved, rotated, duplicated,
+  deleted, and undone. External-PDF pages and images are copied with pdf-lib,
+  so document-level outlines and AcroForm definitions do not carry over.
+- **Extract and merge.** Extracted and merged PDFs keep page content,
+  rotations, and page annotations copied with pdf-lib, but not document-level
+  outlines or AcroForm definitions. Merge requires at least two files.
+- **Inline form filling.** Only AcroForm widgets on source pages in Edit mode
+  are covered; XFA and signature fields remain unsupported.
 
 ### Format preview limits
 

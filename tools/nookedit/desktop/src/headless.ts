@@ -259,6 +259,218 @@ export async function runHeadless(config: HeadlessConfig) {
         report.pdfPageOpsError = describeError(error);
       }
 
+      // Insert a blank page, an external PDF page, and a PNG page between the
+      // fixture's own pages, then check order, page boxes, rotations, text, and
+      // painted image content after reopening the saved bytes.
+      try {
+        const {
+          buildEditedPdfBytes,
+          identityPlan,
+          insertedEntry,
+          planReducer,
+        } = await import('./lib/pdf-pages');
+
+        const imageCanvas = document.createElement('canvas');
+        imageCanvas.width = 64;
+        imageCanvas.height = 32;
+        const imageContext = imageCanvas.getContext('2d');
+        if (!imageContext) throw new Error('No 2D canvas context.');
+        imageContext.fillStyle = '#3a7bd5';
+        imageContext.fillRect(0, 0, imageCanvas.width, imageCanvas.height);
+        const imageBlob = await new Promise<Blob | null>((resolve) => {
+          imageCanvas.toBlob(resolve, 'image/png');
+        });
+        if (!imageBlob) throw new Error('Could not encode the image page.');
+        const imageBytes = new Uint8Array(await imageBlob.arrayBuffer());
+        const externalBytes = new Uint8Array(bytes).slice();
+
+        const basePlan = identityPlan(pdf.numPages).slice(0, 2);
+        const blank = insertedEntry({
+          kind: 'blank',
+          width: 200,
+          height: 300,
+        });
+        const externalPage = insertedEntry({
+          kind: 'pdf',
+          data: externalBytes,
+          pageIndex: 99,
+          width: 612,
+          height: 792,
+        });
+        const imagePage = insertedEntry({
+          kind: 'image',
+          data: imageBytes,
+          format: 'png',
+          width: 320,
+          height: 180,
+        });
+
+        let insertState = {
+          plan: basePlan,
+          history: [] as ReturnType<typeof identityPlan>[],
+        };
+        insertState = planReducer(insertState, {
+          type: 'insert',
+          index: 1,
+          entries: [blank],
+        });
+        insertState = planReducer(insertState, {
+          type: 'insert',
+          index: 3,
+          entries: [externalPage, imagePage],
+        });
+        insertState = planReducer(insertState, {
+          type: 'rotate',
+          index: 2,
+          delta: 90,
+        });
+        insertState = planReducer(insertState, {
+          type: 'rotate',
+          index: 4,
+          delta: 90,
+        });
+
+        let undoState = {
+          plan: identityPlan(1),
+          history: [] as ReturnType<typeof identityPlan>[],
+        };
+        undoState = planReducer(undoState, {
+          type: 'insert',
+          index: 1,
+          entries: [blank],
+        });
+        const insertUndo =
+          undoState.plan.length === 2 &&
+          planReducer(undoState, { type: 'undo' }).plan.length === 1;
+
+        const insertedBytes = await buildEditedPdfBytes(
+          pdf,
+          insertState.plan,
+          pdf.numPages,
+        );
+        const insertTask = pdfjs.getDocument({
+          data: insertedBytes.slice(),
+        });
+        const insertedPdf = await insertTask.promise;
+        const pageInfos: Array<{
+          width: number;
+          height: number;
+          rotate: number;
+          text: string;
+        }> = [];
+        for (let number = 1; number <= insertedPdf.numPages; number += 1) {
+          const checkPage = await insertedPdf.getPage(number);
+          const checkViewport = checkPage.getViewport({ scale: 1 });
+          const content = await checkPage.getTextContent();
+          const text = content.items
+            .map((item) => ('str' in item ? item.str : ''))
+            .join(' ');
+          pageInfos.push({
+            width: Math.round(checkViewport.width),
+            height: Math.round(checkViewport.height),
+            rotate: checkPage.rotate,
+            text,
+          });
+        }
+
+        const lastPage = await insertedPdf.getPage(insertedPdf.numPages);
+        const imageViewport = lastPage.getViewport({ scale: 0.5 });
+        const renderCanvas = document.createElement('canvas');
+        renderCanvas.width = Math.ceil(imageViewport.width);
+        renderCanvas.height = Math.ceil(imageViewport.height);
+        await lastPage.render({ canvas: renderCanvas, viewport: imageViewport })
+          .promise;
+        const rendered = renderCanvas
+          .getContext('2d')
+          ?.getImageData(0, 0, renderCanvas.width, renderCanvas.height).data;
+        let paintedPixels = 0;
+        if (rendered) {
+          for (let index = 0; index < rendered.length; index += 4) {
+            if (
+              rendered[index] < 240 ||
+              rendered[index + 1] < 240 ||
+              rendered[index + 2] < 240
+            ) {
+              paintedPixels += 1;
+            }
+          }
+        }
+
+        const hasPageNumber = (text: string, number: number) =>
+          new RegExp(`page ${number}(?!\\d)`).test(text);
+        const orderOk =
+          pageInfos.length === 5 &&
+          hasPageNumber(pageInfos[0].text, 1) &&
+          pageInfos[1].text.trim() === '' &&
+          pageInfos[1].width === 200 &&
+          pageInfos[1].height === 300 &&
+          hasPageNumber(pageInfos[2].text, 2) &&
+          pageInfos[2].rotate === 90 &&
+          pageInfos[2].width === 792 &&
+          pageInfos[2].height === 612 &&
+          hasPageNumber(pageInfos[3].text, 100) &&
+          pageInfos[3].width === 612 &&
+          pageInfos[3].height === 792 &&
+          pageInfos[4].width === 180 &&
+          pageInfos[4].height === 320 &&
+          pageInfos[4].rotate === 90;
+
+        // A plan made only of inserted pages starts from a blank pdf-lib
+        // document, and its rotations still apply by plan index.
+        let allInsertState = {
+          plan: [
+            insertedEntry({ kind: 'blank', width: 300, height: 400 }),
+            insertedEntry({ kind: 'blank', width: 100, height: 200 }),
+          ],
+          history: [] as ReturnType<typeof identityPlan>[],
+        };
+        allInsertState = planReducer(allInsertState, {
+          type: 'rotate',
+          index: 1,
+          delta: 90,
+        });
+        const onlyInsertBytes = await buildEditedPdfBytes(
+          pdf,
+          allInsertState.plan,
+          pdf.numPages,
+        );
+        const onlyInsertTask = pdfjs.getDocument({
+          data: onlyInsertBytes.slice(),
+        });
+        const onlyInsertPdf = await onlyInsertTask.promise;
+        const onlyInsertSizes: string[] = [];
+        const onlyInsertRotations: number[] = [];
+        for (let number = 1; number <= onlyInsertPdf.numPages; number += 1) {
+          const checkPage = await onlyInsertPdf.getPage(number);
+          const checkViewport = checkPage.getViewport({ scale: 1 });
+          onlyInsertSizes.push(
+            `${Math.round(checkViewport.width)}x${Math.round(checkViewport.height)}`,
+          );
+          onlyInsertRotations.push(checkPage.rotate);
+        }
+        const allInsertOk =
+          onlyInsertPdf.numPages === 2 &&
+          onlyInsertSizes[0] === '300x400' &&
+          onlyInsertSizes[1] === '200x100' &&
+          onlyInsertRotations[0] === 0 &&
+          onlyInsertRotations[1] === 90;
+        await onlyInsertTask.destroy();
+
+        report.pdfInserts = {
+          pages: insertedPdf.numPages,
+          sizes: pageInfos.map((info) => `${info.width}x${info.height}`),
+          rotations: pageInfos.map((info) => info.rotate),
+          orderOk,
+          imagePainted: paintedPixels > 200,
+          insertUndo,
+          allInsertOk,
+        };
+
+        await insertTask.destroy();
+      } catch (error) {
+        report.pdfInsertsError = describeError(error);
+      }
+
       await loadingTask.destroy();
     } catch (error) {
       report.pdfViewerError = describeError(error);
@@ -283,12 +495,10 @@ export async function runHeadless(config: HeadlessConfig) {
         formValuesOf,
         readFormFields,
       } = await import('./lib/pdf-forms');
-      const { createNoteDraft, readPageAnnotations } = await import(
-        './lib/pdf-annotations'
-      );
-      const { buildEditedPdfBytes, identityPlan, planReducer } = await import(
-        './lib/pdf-pages'
-      );
+      const { createNoteDraft, readPageAnnotations, rectToViewport } =
+        await import('./lib/pdf-annotations');
+      const { buildEditedPdfBytes, identityPlan, insertedEntry, planReducer } =
+        await import('./lib/pdf-pages');
       const { pdfjs } = await import('./lib/pdf');
 
       const openPdf = async () => {
@@ -304,6 +514,39 @@ export async function runHeadless(config: HeadlessConfig) {
       const baseline = formValuesOf(fields);
       const values = { ...baseline };
       const byName = new Map(fields.map((field) => [field.name, field]));
+
+      // Inline form filling needs each widget's PDF-space rectangle. Confirm
+      // every field has geometry inside the page and that the viewer's
+      // PDF-to-viewport conversion lands on the fixture's name input.
+      const firstPage = await first.pdf.getPage(1);
+      const firstViewport = firstPage.getViewport({ scale: 1 });
+      const nameField = byName.get('applicant.name');
+      const nameWidget = nameField?.widgets[0];
+      const nameBox = nameWidget
+        ? rectToViewport(firstViewport, nameWidget.rect)
+        : null;
+      const colourField = byName.get('applicant.colour');
+      const widgetGeometry =
+        fields.every(
+          (field) =>
+            field.widgets.length > 0 &&
+            field.widgets.every(
+              (widget) =>
+                widget.page === 0 &&
+                widget.rect[0] >= 0 &&
+                widget.rect[1] >= 0 &&
+                widget.rect[0] + widget.rect[2] <= 612 &&
+                widget.rect[1] + widget.rect[3] <= 792 &&
+                widget.rect[2] > 0 &&
+                widget.rect[3] > 0,
+            ),
+        ) &&
+        (colourField?.widgets.length ?? 0) === 2 &&
+        !!nameBox &&
+        Math.abs(nameBox.left - 47.5) <= 1.5 &&
+        Math.abs(nameBox.top - 139.5) <= 1.5 &&
+        Math.abs(nameBox.width - 301) <= 1.5 &&
+        Math.abs(nameBox.height - 25) <= 1.5;
 
       const setField = (name: string, value: string | boolean) => {
         const field = byName.get(name);
@@ -363,6 +606,13 @@ export async function runHeadless(config: HeadlessConfig) {
         history: [] as ReturnType<typeof identityPlan>[],
       };
       state = planReducer(state, { type: 'rotate', index: 0, delta: 90 });
+      state = planReducer(state, {
+        type: 'insert',
+        index: 1,
+        entries: [
+          insertedEntry({ kind: 'blank', width: 200, height: 300 }),
+        ],
+      });
 
       const combinedNote = createNoteDraft(
         'form-note-1',
@@ -401,6 +651,10 @@ export async function runHeadless(config: HeadlessConfig) {
       report.pdfForms = {
         fieldCount: fields.length,
         fieldNames: fields.map((field) => field.name),
+        widgetGeometry,
+        widgetSummary: fields.map(
+          (field) => `${field.name}:${field.widgets.length}`,
+        ),
         values: {
           name: valueOf(savedFields, savedValues, 'applicant.name') ?? null,
           notes: valueOf(savedFields, savedValues, 'applicant.notes') ?? null,
@@ -410,6 +664,8 @@ export async function runHeadless(config: HeadlessConfig) {
         },
         formSaved,
         rotationAfterPageEdit: rotations[0] ?? null,
+        insertedWithForm:
+          edited.pdf.numPages === 2 && rotations[1] === 0,
         fieldsAfterPageEdit: editedFields.length,
         annotationWithForm,
         formSurvived:
@@ -1804,7 +2060,13 @@ export async function runHeadless(config: HeadlessConfig) {
       }
 
       const bytes = new Uint8Array(await api.readDocumentBytes(root, record.id));
-      const { mergePdfBytes, splitPdfBytes } = await import('./lib/pdf-compose');
+      const {
+        extractPdfPages,
+        mergePdfBytes,
+        mergePdfParts,
+        parsePageRangeList,
+        splitPdfBytes,
+      } = await import('./lib/pdf-compose');
       const { pdfjs } = await import('./lib/pdf');
 
       const countPages = async (data: Uint8Array) => {
@@ -1815,11 +2077,64 @@ export async function runHeadless(config: HeadlessConfig) {
         return pages;
       };
 
+      const readTexts = async (data: Uint8Array) => {
+        const task = pdfjs.getDocument({ data: data.slice() });
+        const document = await task.promise;
+        const texts: string[] = [];
+        for (let number = 1; number <= document.numPages; number += 1) {
+          const page = await document.getPage(number);
+          const content = await page.getTextContent();
+          texts.push(
+            content.items
+              .map((item) => ('str' in item ? item.str : ''))
+              .join(' '),
+          );
+        }
+        await task.destroy();
+        return texts;
+      };
+
+      const hasPage = (text: string, number: number) =>
+        new RegExp(`page ${number}(?!\\d)`).test(text);
+
       const parts = await splitPdfBytes(bytes, [
         { from: 0, to: 0 },
         { from: 1, to: 2 },
       ]);
       const merged = await mergePdfBytes(parts.map((part) => part.bytes));
+
+      const parsed = parsePageRangeList('3, 1-2', 100);
+      let invalidRejected = false;
+      try {
+        parsePageRangeList('1, nope', 100);
+      } catch {
+        invalidRejected = true;
+      }
+      const rangeListOk =
+        parsed.length === 3 &&
+        parsed[0] === 2 &&
+        parsed[1] === 0 &&
+        parsed[2] === 1 &&
+        invalidRejected;
+
+      const extracted = await extractPdfPages(bytes, parsed);
+      const extractedTexts = await readTexts(extracted);
+      const extractOrderOk =
+        extractedTexts.length === 3 &&
+        hasPage(extractedTexts[0], 3) &&
+        hasPage(extractedTexts[1], 1) &&
+        hasPage(extractedTexts[2], 2);
+
+      const orderedMerge = await mergePdfParts([
+        { bytes: parts[0].bytes, indices: [0] },
+        { bytes: parts[1].bytes, indices: [1, 0] },
+      ]);
+      const orderedTexts = await readTexts(orderedMerge);
+      const mergeOrderOk =
+        orderedTexts.length === 3 &&
+        hasPage(orderedTexts[0], 1) &&
+        hasPage(orderedTexts[1], 3) &&
+        hasPage(orderedTexts[2], 2);
 
       const imported = await api.importBytes(
         root,
@@ -1842,6 +2157,9 @@ export async function runHeadless(config: HeadlessConfig) {
         importedMatches:
           importedBytes.byteLength === parts[0].bytes.byteLength &&
           importedBytes.every((value, index) => value === parts[0].bytes[index]),
+        rangeListOk,
+        extractOrderOk,
+        mergeOrderOk,
       };
     } catch (error) {
       report.pdfComposeError = describeError(error);

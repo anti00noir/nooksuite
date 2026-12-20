@@ -41,13 +41,92 @@ export function rangePageCount(range: PageRange): number {
 }
 
 /**
- * Concatenate PDFs in the given order. Metadata is left alone so merging does
- * not rewrite source modification dates.
+ * Parse a human page selection such as `1-3, 5, 8-9` into zero-based page
+ * indices. An empty string means every page. Repeated pages are kept in the
+ * order they were written, so the caller can build a custom page order.
  */
-export async function mergePdfBytes(
-  sources: Uint8Array[],
+export function parsePageRangeList(text: string, pageCount: number): number[] {
+  if (pageCount <= 0) throw new Error('A PDF must have at least one page.');
+
+  const trimmed = text.trim();
+  if (trimmed === '') {
+    return Array.from({ length: pageCount }, (_, index) => index);
+  }
+
+  const indices: number[] = [];
+  for (const token of trimmed.split(',')) {
+    const part = token.trim();
+    if (part === '') continue;
+
+    const match = /^(\d+)\s*(?:-\s*(\d+))?$/.exec(part);
+    if (!match) {
+      throw new Error(`"${part}" is not a page number or range.`);
+    }
+
+    const first = Number.parseInt(match[1], 10);
+    const last = match[2] ? Number.parseInt(match[2], 10) : first;
+    if (first < 1 || last < 1) {
+      throw new Error('Page numbers start at 1.');
+    }
+
+    const range = normalizeRange(first - 1, last - 1, pageCount);
+    for (let page = range.from; page <= range.to; page += 1) {
+      indices.push(page);
+    }
+  }
+
+  if (indices.length === 0) {
+    throw new Error('Choose at least one page.');
+  }
+
+  return indices;
+}
+
+/** Count pages in a PDF without keeping the document open. */
+export async function pdfPageCount(bytes: Uint8Array): Promise<number> {
+  const pdfLib = await import('pdf-lib');
+  const document = await pdfLib.PDFDocument.load(bytes, {
+    updateMetadata: false,
+  });
+  return document.getPageCount();
+}
+
+/** Copy a selected set of pages, in the given order, into a new PDF. */
+export async function extractPdfPages(
+  sourceBytes: Uint8Array,
+  indices: number[],
 ): Promise<Uint8Array> {
-  if (sources.length < 2) {
+  if (indices.length === 0) {
+    throw new Error('Choose at least one page to extract.');
+  }
+
+  const pdfLib = await import('pdf-lib');
+  const source = await pdfLib.PDFDocument.load(sourceBytes, {
+    updateMetadata: false,
+  });
+  const pageCount = source.getPageCount();
+  const safe = indices.map((index) => clamp(index, 0, pageCount - 1));
+
+  const part = await pdfLib.PDFDocument.create();
+  const pages = await part.copyPages(source, safe);
+  for (const page of pages) part.addPage(page);
+  return part.save();
+}
+
+export type PdfMergePart = {
+  bytes: Uint8Array;
+  /** Zero-based page indices to copy. Omit for every page. */
+  indices?: number[];
+};
+
+/**
+ * Concatenate PDFs, optionally keeping only selected pages from each source.
+ * Metadata is left alone so merging does not rewrite source modification dates.
+ */
+export async function mergePdfParts(
+  parts: PdfMergePart[],
+): Promise<Uint8Array> {
+  if (parts.length < 2) {
     throw new Error('Merging needs at least two PDFs.');
   }
 
@@ -55,15 +134,31 @@ export async function mergePdfBytes(
   const pdfLib = await import('pdf-lib');
   const merged = await pdfLib.PDFDocument.create();
 
-  for (const bytes of sources) {
-    const source = await pdfLib.PDFDocument.load(bytes, {
+  for (const part of parts) {
+    const source = await pdfLib.PDFDocument.load(part.bytes, {
       updateMetadata: false,
     });
-    const pages = await merged.copyPages(source, source.getPageIndices());
+    const pageCount = source.getPageCount();
+    const indices = part.indices ?? source.getPageIndices();
+    if (indices.length === 0) {
+      throw new Error('A merge source has no pages selected.');
+    }
+    const safe = indices.map((index) => clamp(index, 0, pageCount - 1));
+    const pages = await merged.copyPages(source, safe);
     for (const page of pages) merged.addPage(page);
   }
 
   return merged.save();
+}
+
+/**
+ * Concatenate PDFs in the given order. Metadata is left alone so merging does
+ * not rewrite source modification dates.
+ */
+export async function mergePdfBytes(
+  sources: Uint8Array[],
+): Promise<Uint8Array> {
+  return mergePdfParts(sources.map((bytes) => ({ bytes })));
 }
 
 /**

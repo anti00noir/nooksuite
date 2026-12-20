@@ -1,10 +1,29 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 
+import type { PdfRect } from './pdf-annotations';
+
 /** A value pdf.js can store for a form widget. */
 export type FormValue = string | boolean | string[];
 
 export type FormChoice = { value: string; label: string };
-export type FormButton = { id: string; value: string; label: string };
+
+/** One widget rectangle, in PDF user space. */
+export type FormWidget = {
+  /** pdf.js annotation id, matching the id used in annotationStorage. */
+  id: string;
+  /** Zero-based page index in the source PDF. */
+  page: number;
+  /** PDF-space rectangle [x, y, width, height]. */
+  rect: PdfRect;
+};
+
+export type FormButton = {
+  id: string;
+  value: string;
+  label: string;
+  /** Where this radio button is drawn, when pdf.js exposes a rectangle. */
+  widget?: FormWidget;
+};
 
 /**
  * A fillable widget as the viewer presents it. Text fields with several
@@ -14,12 +33,14 @@ export type FormField = {
   key: string;
   name: string;
   kind: 'text' | 'checkbox' | 'radio' | 'choice';
-  /** Zero-based page index. */
+  /** Zero-based page index of the first widget. */
   page: number;
   readOnly: boolean;
   value: FormValue;
   /** Widget annotation ids that pdf.js writes through annotationStorage. */
   ids: string[];
+  /** Every widget rectangle, so the viewer can fill the field on the page. */
+  widgets: FormWidget[];
   multiline?: boolean;
   maxLength?: number;
   /** True when a choice field accepts more than one selected option. */
@@ -44,6 +65,8 @@ type WidgetData = {
   multiLine?: boolean;
   multiSelect?: boolean;
   maxLen?: number | null;
+  rect?: number[];
+  rotation?: number;
   options?: { exportValue?: string; displayValue?: string }[];
 };
 
@@ -57,6 +80,26 @@ function asStringArray(value: unknown): string[] {
   if (Array.isArray(value)) return value.map(String);
   if (typeof value === 'string') return [value];
   return [];
+}
+
+/** Normalize a pdf.js annotation rect to [x, y, width, height]. */
+function widgetOf(
+  annotation: WidgetData,
+  page: number,
+  id: string,
+): FormWidget | null {
+  const rect = annotation.rect;
+  if (!rect || rect.length < 4) return null;
+  const values = rect.slice(0, 4).map(Number);
+  if (!values.every(Number.isFinite)) return null;
+
+  const x = Math.min(values[0], values[2]);
+  const y = Math.min(values[1], values[3]);
+  const width = Math.abs(values[2] - values[0]);
+  const height = Math.abs(values[3] - values[1]);
+  if (width <= 0 || height <= 0) return null;
+
+  return { id, page, rect: [x, y, width, height] };
 }
 
 /**
@@ -89,6 +132,7 @@ export async function readFormFields(
 
       const id = annotation.id;
       const name = annotation.fieldName || 'Untitled field';
+      const widget = widgetOf(annotation, pageIndex, id);
 
       if (annotation.radioButton) {
         let field = radios.get(name);
@@ -101,6 +145,7 @@ export async function readFormFields(
             readOnly: !!annotation.readOnly,
             value: '',
             ids: [],
+            widgets: [],
             buttons: [],
           };
           radios.set(name, field);
@@ -108,10 +153,12 @@ export async function readFormFields(
         }
 
         field.ids.push(id);
+        if (widget) field.widgets.push(widget);
         field.buttons?.push({
           id,
           value: annotation.buttonValue ?? '',
           label: annotation.buttonValue ?? '',
+          ...(widget ? { widget } : {}),
         });
         if (annotation.fieldValue && annotation.fieldValue !== 'Off') {
           field.value = String(annotation.fieldValue);
@@ -131,6 +178,7 @@ export async function readFormFields(
             ? raw === annotation.exportValue
             : raw !== 'Off',
           ids: [id],
+          widgets: widget ? [widget] : [],
         });
         continue;
       }
@@ -146,6 +194,7 @@ export async function readFormFields(
           readOnly: !!annotation.readOnly,
           value: multiple ? values : (values[0] ?? ''),
           ids: [id],
+          widgets: widget ? [widget] : [],
           multiple,
           choices: (annotation.options ?? []).map((option) => ({
             value: option.exportValue ?? '',
@@ -166,6 +215,7 @@ export async function readFormFields(
             readOnly: !!annotation.readOnly,
             value: asString(annotation.fieldValue),
             ids: [],
+            widgets: [],
             multiline: !!annotation.multiLine,
             maxLength: annotation.maxLen ?? undefined,
           };
@@ -173,6 +223,7 @@ export async function readFormFields(
           fields.push(field);
         }
         field.ids.push(id);
+        if (widget) field.widgets.push(widget);
       }
     }
   }

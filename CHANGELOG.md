@@ -62,6 +62,53 @@ not auto-update.
 
 ## NookEdit
 
+### 0.4.0 — 2026-12-20
+
+The page operations and inline form-filling slice. PDFs can gain blank,
+external, and image pages, export selected pages, merge with page ranges, and
+fill AcroForm widgets directly on the page.
+
+#### Added
+
+- **Insert pages.** In Edit mode, **Insert** adds blank pages (custom size and
+  count), selected pages from another PDF (for example `1-3, 6`), or PNG/JPEG
+  images fitted to pages. Choose before or after the current page, the start,
+  or the end. Inserted pages render in the canvas and page thumbnails, and can
+  be rotated, moved, duplicated, deleted, and undone like source pages before
+  saving.
+- **Extract pages.** **Extract** selects pages with checkboxes plus All, None,
+  Odd, and Even shortcuts and creates a new library PDF named
+  `<name> - extracted.pdf` in the current page order, including pending page,
+  annotation, and text edits.
+- **Ordered, ranged merging.** **Merge PDFs** on the library screen can
+  reorder the selected PDFs and accept a page range per file; an empty field
+  includes every page, and repeated pages or ranges keep the order written.
+- **Fill forms on the page.** Edit mode's **Fill on page** toggle places
+  native text inputs, textareas, checkboxes, radio buttons, and selects over
+  the current page at each AcroForm widget's rectangle. Values and unified
+  undo/redo are shared with the side Form panel.
+- **Shared page-range syntax.** Inserting PDF pages and merging accept
+  1-based comma-separated pages and ranges such as `1-3, 5`.
+
+#### Changed
+
+- Inserted pages become regular pages after **Save**; the page plan resets to
+  the rewritten document.
+- Extract, merge, and external-page insertion copy pages with pdf-lib, so
+  document-level outlines and AcroForm definitions are not carried into the
+  new copies.
+
+#### Known limits
+
+- Inserted pages are preview-only until saved: text editing, search,
+  annotations, and inline form controls do not apply to them before **Save**,
+  though they can be moved, rotated, duplicated, deleted, and undone.
+- Inline form filling covers AcroForm widgets on source pages in Edit mode
+  with the select tool; XFA forms and signature fields remain unsupported.
+- Extracted and merged documents keep page content, rotations, and page
+  annotations, but not document-level AcroForm definitions or outlines from
+  the source files.
+
 ### 0.3.0 — 2026-12-19
 
 The interactive editing UX slice. PDFs open in an explicit Read mode, and

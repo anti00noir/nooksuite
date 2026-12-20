@@ -14,7 +14,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 
 import { ConfirmDialog } from './ConfirmDialog';
 import { DocumentRow } from './DocumentRow';
-import { PdfMergeDialog } from './PdfMergeDialog';
+import { PdfMergeDialog, type PdfMergeSelection } from './PdfMergeDialog';
 import {
   Alert,
   Button,
@@ -320,10 +320,16 @@ export function LibraryView({
     }
   }
 
-  async function mergePdfs(ids: string[]) {
-    const selected = ids
-      .map((id) => snapshot.records.find((record) => record.id === id))
-      .filter((record): record is DocumentRecord => Boolean(record));
+  async function mergePdfs(parts: PdfMergeSelection[]) {
+    const selected = parts
+      .map((part) => ({
+        part,
+        record: snapshot.records.find((item) => item.id === part.id),
+      }))
+      .filter(
+        (item): item is { part: PdfMergeSelection; record: DocumentRecord } =>
+          Boolean(item.record),
+      );
 
     if (selected.length < 2) return;
 
@@ -333,15 +339,28 @@ export function LibraryView({
     onNotice(null);
 
     try {
-      const sources: Uint8Array[] = [];
-      for (const record of selected) {
+      // pdf-lib only loads when a merge actually runs.
+      const { mergePdfParts, parsePageRangeList, pdfPageCount } =
+        await import('./lib/pdf-compose');
+      const sources: Array<{ bytes: Uint8Array; indices: number[] }> = [];
+      for (const { part, record } of selected) {
         const buffer = await api.readDocumentBytes(snapshot.root, record.id);
-        sources.push(new Uint8Array(buffer));
+        const bytes = new Uint8Array(buffer);
+        const count = await pdfPageCount(bytes);
+        let indices: number[];
+        try {
+          indices = parsePageRangeList(part.ranges, count);
+        } catch (cause) {
+          throw new Error(
+            `“${record.name}”: ${
+              cause instanceof Error ? cause.message : 'invalid page range.'
+            }`,
+          );
+        }
+        sources.push({ bytes, indices });
       }
 
-      // pdf-lib only loads when a merge actually runs.
-      const { mergePdfBytes } = await import('./lib/pdf-compose');
-      const bytes = await mergePdfBytes(sources);
+      const bytes = await mergePdfParts(sources);
       const stamp = new Date().toISOString().slice(0, 10);
       const created = await api.importBytes(
         snapshot.root,
@@ -765,7 +784,7 @@ export function LibraryView({
             setMergeOpen(false);
             setMergeInitial([]);
           }}
-          onConfirm={(ids) => void mergePdfs(ids)}
+          onConfirm={(parts) => void mergePdfs(parts)}
         />
       )}
 

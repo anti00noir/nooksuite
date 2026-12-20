@@ -60,16 +60,51 @@ import {
 import { pdfjs } from './pdf';
 
 /**
+ * A page that does not come from the document being edited.
+ *
+ * Inserted pages keep their own bytes until the plan is saved. Blank pages only
+ * need a size; PDF pages reference one page index in an external document;
+ * image pages carry the encoded image and the page box to draw it into.
+ */
+export type PageInsert =
+  | {
+      kind: 'blank';
+      width: number;
+      height: number;
+    }
+  | {
+      kind: 'pdf';
+      /** Bytes of the external PDF. Entries from one file share this array. */
+      data: Uint8Array;
+      /** Zero-based page index in the external PDF. */
+      pageIndex: number;
+      /** Page box at the page's own rotation, used for previews and layout. */
+      width: number;
+      height: number;
+    }
+  | {
+      kind: 'image';
+      data: Uint8Array;
+      format: 'png' | 'jpg';
+      /** Page box the image is fitted into. */
+      width: number;
+      height: number;
+    };
+
+/**
  * One page in the edited document. `source` points at the page in the PDF the
- * plan was built from, so duplicated pages share a source index.
+ * plan was built from, so duplicated pages share a source index. Inserted
+ * pages use `source: -1` and carry a `PageInsert` instead.
  */
 export type PageEntry = {
   /** Stable React key; never compared when deciding whether the plan is dirty. */
   key: string;
-  /** Zero-based page index in the source PDF. */
+  /** Zero-based page index in the source PDF, or -1 for an inserted page. */
   source: number;
   /** Extra clockwise rotation in degrees: 0, 90, 180, or 270. */
   rotation: number;
+  /** Present only for pages inserted from outside the source document. */
+  insert?: PageInsert;
 };
 
 export type PagePlan = PageEntry[];
@@ -114,6 +149,7 @@ export type PlanState = {
 export type PlanAction =
   | { type: 'reset'; pageCount: number }
   | { type: 'replace'; plan: PagePlan }
+  | { type: 'insert'; index: number; entries: PageEntry[] }
   | { type: 'rotate'; index: number; delta: number }
   | { type: 'move'; index: number; delta: number }
   | { type: 'duplicate'; index: number }
@@ -130,6 +166,16 @@ function nextKey(): string {
 
 function normalizeRotation(value: number): number {
   return ((value % 360) + 360) % 360;
+}
+
+/** Build a plan entry for a page that does not exist in the source PDF. */
+export function insertedEntry(insert: PageInsert): PageEntry {
+  return {
+    key: nextKey(),
+    source: -1,
+    rotation: 0,
+    insert,
+  };
 }
 
 /** The untouched page order for a PDF with `pageCount` pages. */
@@ -172,6 +218,14 @@ export function planReducer(state: PlanState, action: PlanAction): PlanState {
 
     case 'replace':
       return { plan: action.plan, history: state.history };
+
+    case 'insert': {
+      if (action.entries.length === 0) return state;
+      const index = Math.min(Math.max(0, action.index), state.plan.length);
+      const plan = [...state.plan];
+      plan.splice(index, 0, ...action.entries);
+      return commit(plan);
+    }
 
     case 'undo': {
       const previous = state.history[state.history.length - 1];
@@ -231,7 +285,9 @@ export function planReducer(state: PlanState, action: PlanAction): PlanState {
  * An unchanged plan is saved through pdf.js, which writes an incremental update
  * and keeps every catalog entry intact. A changed plan uses pdf.js
  * `extractPages()` to rebuild the page tree; unlike pdf-lib's `copyPages()` it
- * keeps acroforms and outlines.
+ * keeps acroforms and outlines. Pages inserted from another PDF or an image are
+ * added afterwards with pdf-lib, because `extractPages()` can only read from
+ * the document it belongs to.
  *
  * `extractPages()` has two limitations this function works around:
  *
@@ -297,16 +353,25 @@ export async function buildEditedPdfBytes(
   }
 
   try {
-    const bytes = await source.extractPages(
-      plan.map((entry, index) => ({
-        document: null,
-        includePages: [entry.source],
-        pageIndices: [index],
-      })),
-    );
+    // Inserted pages are not part of the source PDF. Extract only the pages
+    // that came from it, in plan order, then interleave the inserts with
+    // pdf-lib once the extracted document is loaded.
+    const sourceEntries = plan.filter((entry) => !entry.insert);
+    let bytes: Uint8Array = new Uint8Array(0);
 
-    if (!bytes) {
-      throw new Error('Could not rebuild the PDF with the edited pages.');
+    if (sourceEntries.length > 0) {
+      const extracted = await source.extractPages(
+        sourceEntries.map((entry, index) => ({
+          document: null,
+          includePages: [entry.source],
+          pageIndices: [index],
+        })),
+      );
+
+      if (!extracted) {
+        throw new Error('Could not rebuild the PDF with the edited pages.');
+      }
+      bytes = extracted;
     }
 
     return finalizeExtractedBytes(
@@ -323,6 +388,68 @@ export async function buildEditedPdfBytes(
   }
 }
 
+/**
+ * Insert blank, external PDF, and image pages into a document whose pages are
+ * already in source-plan order.
+ *
+ * Source pages are consumed in order. When an inserted page is placed, it is
+ * inserted at the current document index and the cursor advances, so the next
+ * source page stays in the right place.
+ */
+async function insertPlannedPages(
+  document: PDFDocument,
+  plan: PagePlan,
+  pdfLib: typeof import('pdf-lib'),
+): Promise<void> {
+  const external = new Map<Uint8Array, PDFDocument>();
+  let docIndex = 0;
+
+  for (const entry of plan) {
+    const insert = entry.insert;
+    if (!insert) {
+      docIndex += 1;
+      continue;
+    }
+
+    if (insert.kind === 'blank') {
+      document.insertPage(docIndex, [insert.width, insert.height]);
+    } else if (insert.kind === 'pdf') {
+      let source = external.get(insert.data);
+      if (!source) {
+        source = await pdfLib.PDFDocument.load(insert.data, {
+          updateMetadata: false,
+        });
+        external.set(insert.data, source);
+      }
+      const [page] = await document.copyPages(source, [insert.pageIndex]);
+      document.insertPage(docIndex, page);
+    } else {
+      const image =
+        insert.format === 'jpg'
+          ? await document.embedJpg(insert.data)
+          : await document.embedPng(insert.data);
+      const page = document.insertPage(docIndex, [
+        insert.width,
+        insert.height,
+      ]);
+      const scale = Math.min(
+        insert.width / Math.max(1, image.width),
+        insert.height / Math.max(1, image.height),
+      );
+      const width = image.width * scale;
+      const height = image.height * scale;
+      page.drawImage(image, {
+        x: (insert.width - width) / 2,
+        y: (insert.height - height) / 2,
+        width,
+        height,
+      });
+    }
+
+    docIndex += 1;
+  }
+}
+
 async function finalizeExtractedBytes(
   bytes: Uint8Array,
   plan: PagePlan,
@@ -333,11 +460,13 @@ async function finalizeExtractedBytes(
   flatten = false,
 ): Promise<Uint8Array> {
   const needsRotation = plan.some((entry) => entry.rotation !== 0);
+  const needsInserts = plan.some((entry) => entry.insert !== undefined);
   const needsAnnotations = annotations.length > 0;
   const needsSavedChanges = savedChanges.length > 0;
   const needsTextEdits = textEdits.length > 0;
   if (
     !needsRotation &&
+    !needsInserts &&
     !hasFormFields &&
     !needsAnnotations &&
     !needsSavedChanges &&
@@ -347,10 +476,18 @@ async function finalizeExtractedBytes(
     return bytes;
   }
 
-  // pdf-lib is only needed for page edits that rotate pages, touch a form, or
-  // change annotations, so keep it out of the viewer's initial chunk.
+  // pdf-lib is only needed for page edits that rotate pages, insert pages,
+  // touch a form, or change annotations, so keep it out of the viewer's
+  // initial chunk.
   const pdfLib = await import('pdf-lib');
-  const document = await pdfLib.PDFDocument.load(bytes);
+  const document =
+    bytes.byteLength > 0
+      ? await pdfLib.PDFDocument.load(bytes)
+      : await pdfLib.PDFDocument.create();
+
+  if (needsInserts) {
+    await insertPlannedPages(document, plan, pdfLib);
+  }
 
   // Free-text boxes need a real font for their appearance streams. Embed it
   // once and reuse the reference for every annotation in this document.
