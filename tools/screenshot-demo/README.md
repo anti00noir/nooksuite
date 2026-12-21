@@ -16,14 +16,17 @@ ratio and a grayscale filter in CSS).
 | `make-demo.mjs` | Rebuilds the demo library (`Harbor & Pine`) with fixed metadata, a 3-page annotated PDF, invoice, checklist, brief and PNG. |
 | `server.mjs` + `mock/index.html` | Serves a fictional client upload portal on `http://127.0.0.1:4173/` with a real `<input type="file">`. |
 | `cdp.mjs` | Minimal Chrome DevTools Protocol client used by both capture scripts. |
-| `capture-nookedit.mjs` | Captures NookEdit 0.3.0 library, Read, Edit and annotation shots over CDP port 9222. |
+| `capture-nookedit.mjs` | Captures NookEdit 0.4.0 library, Read, Edit, page-insert dialog and annotation shots over CDP port 9222. |
+| `capture-nookedit-forms.mjs` | Captures Edit mode with **Fill on page** on `Harbor-Pine-Intake.pdf`; run after a fresh launch. |
 | `capture-nookbin.mjs` | Opens the NookBin panel in a clean Edge profile, sends `Services-Agreement.pdf` to the mock page and captures both states over CDP port 9333. |
-| `process-shots.ps1` | Downscales the four selected raw captures to 1600×1000 PNGs. |
+| `process-shots.ps1` | Downscales the selected raw captures to 1600×1000 PNGs. |
 
 The seeded library contains only fictional material:
 
 - `Services-Agreement.pdf` — Northwind Studio → Harbor & Pine Coffee Co., 3 pages,
   with a highlight, a note and a text annotation on the demo content.
+- `Harbor-Pine-Intake.pdf` — a one-page AcroForm intake sheet with prefilled
+  text, dropdown, checkbox, radio and notes fields.
 - `Invoice-Template.pdf`
 - `Onboarding-Checklist.md`
 - `Project-Brief.txt`
@@ -55,9 +58,9 @@ timestamps so every capture looks identical.
 
 ## 2. Capture NookEdit
 
-Use the installed NookEdit 0.3.0 build (`%LOCALAPPDATA%\NookEdit\nookedit.exe`).
+Use the installed NookEdit 0.4.0 build (`%LOCALAPPDATA%\NookEdit\nookedit.exe`).
 Back up the existing settings, point `libraryPath` at the demo root, and launch
-with WebView2 remote debugging:
+with WebView2 remote debugging (write `settings.json` as UTF-8 without a BOM):
 
 ```powershell
 $settings = "$env:APPDATA\dev.nooksuite.nookedit\settings.json"
@@ -78,7 +81,12 @@ node tools/screenshot-demo/capture-nookedit.mjs
 ```
 
 The script writes `raw/edit-library.png`, `raw/edit-read.png`,
-`raw/edit-mode.png` and `raw/edit-detail.png` into the work directory.
+`raw/edit-mode.png`, `raw/edit-pages.png` (Insert dialog with an external PDF
+and page range), and `raw/edit-detail.png` into the work directory.
+
+For the inline form shot, relaunch NookEdit on the same demo library and run
+`node tools/screenshot-demo/capture-nookedit-forms.mjs`; it writes
+`raw/edit-forms.png` with **Fill on page** active on `Harbor-Pine-Intake.pdf`.
 
 - Run `capture-nookedit.mjs` only while the app is freshly loaded; avoid using
   CDP to click `Library` or `Import` (stale IDs / native dialogs). Kill and
@@ -164,10 +172,12 @@ Mapping:
 | `bin-sent.png` | `nookbin-upload.png` |
 | `edit-read.png` | `nookedit-read.png` |
 | `edit-detail.png` | `nookedit-edit.png` |
+| `edit-pages.png` | `nookedit-pages.png` |
+| `edit-forms.png` | `nookedit-forms.png` |
 
 Pass `-RawDir` to read from a different capture folder. Review the resulting
 PNGs before committing: no real names, email addresses, personal paths, taskbar
-or cursor should appear, and all four should read clearly under the gallery's
+or cursor should appear, and all six should read clearly under the gallery's
 grayscale filter.
 
 ## Cleanup and privacy checklist

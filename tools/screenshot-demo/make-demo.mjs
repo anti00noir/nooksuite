@@ -500,14 +500,156 @@ Last updated: 18 December 2026
 `;
 }
 
+function makeIntakeForm() {
+  return (async () => {
+    const doc = await PDFDocument.create();
+    doc.setTitle('New Client Intake - Harbor & Pine Coffee Co.');
+    doc.setAuthor('Northwind Studio');
+    doc.setCreator('NookSuite demo library');
+    doc.setProducer('NookSuite demo library');
+
+    const regular = await doc.embedFont(StandardFonts.Helvetica);
+    const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+    const page = doc.addPage([612, 792]);
+    page.drawRectangle({ x: 0, y: 0, width: 612, height: 792, color: PAPER });
+    page.drawRectangle({ x: 0, y: 742, width: 612, height: 50, color: rgb(0.08, 0.15, 0.15) });
+    page.drawText('NORTHWIND', { x: 64, y: 760, size: 13, font: bold, color: rgb(0.98, 0.97, 0.93) });
+    page.drawText('STUDIO', { x: 151, y: 760, size: 13, font: regular, color: rgb(0.72, 0.80, 0.76) });
+    page.drawText('CLIENT INTAKE  /  NW-2026-014', { x: 400, y: 762, size: 6.5, font: regular, color: rgb(0.68, 0.75, 0.72) });
+
+    page.drawText('NEW CLIENT INTAKE', { x: 64, y: 692, size: 20, font: bold, color: INK });
+    page.drawText('Harbor & Pine Coffee Co.  /  Website refresh, phase one', { x: 64, y: 670, size: 9.4, font: regular, color: MUTED });
+    drawRule(page, 64, 654, 484, SAND, 1.2);
+
+    page.drawText('1.  CONTACT', { x: 64, y: 624, size: 9, font: bold, color: ACCENT });
+    page.drawText('2.  PROJECT SCOPE', { x: 64, y: 474, size: 9, font: bold, color: ACCENT });
+    page.drawText('3.  NOTES FOR THE STUDIO', { x: 64, y: 376, size: 9, font: bold, color: ACCENT });
+
+    const label = (text, x, y) => {
+      page.drawText(text, { x, y, size: 6.8, font: bold, color: MUTED });
+    };
+    const fieldStyle = {
+      borderColor: rgb(0.72, 0.76, 0.76),
+      backgroundColor: rgb(1, 1, 1),
+      borderWidth: 0.8,
+      textColor: INK,
+      font: regular,
+      fontSize: 10,
+    };
+
+    const form = doc.getForm();
+
+    label('PRIMARY CONTACT', 64, 600);
+    const contact = form.createTextField('client.contact');
+    contact.setText('Maya Castellano');
+    contact.addToPage(page, { ...fieldStyle, x: 64, y: 568, width: 228, height: 24 });
+
+    label('EMAIL', 320, 600);
+    const email = form.createTextField('client.email');
+    email.setText('maya@harborpine.example');
+    email.addToPage(page, { ...fieldStyle, x: 320, y: 568, width: 228, height: 24 });
+
+    label('PHONE', 64, 542);
+    const phone = form.createTextField('client.phone');
+    phone.setText('555 0142');
+    phone.addToPage(page, { ...fieldStyle, x: 64, y: 510, width: 150, height: 24 });
+
+    label('TARGET START', 242, 542);
+    const start = form.createTextField('client.start');
+    start.setText('16 March 2026');
+    start.addToPage(page, { ...fieldStyle, x: 242, y: 510, width: 140, height: 24 });
+
+    label('PRIMARY SERVICE', 410, 542);
+    const service = form.createDropdown('client.service');
+    service.addOptions(['Website refresh', 'Brand identity', 'Both']);
+    service.select('Website refresh');
+    service.addToPage(page, { ...fieldStyle, x: 410, y: 510, width: 138, height: 24 });
+
+    label('DELIVERABLES IN SCOPE', 64, 452);
+    const scopeOptions = [
+      ['scope.menu', 'Spring menu launch', 64, 424, true],
+      ['scope.wholesale', 'Wholesale page', 230, 424, true],
+      ['scope.journal', 'Journal / story', 380, 424, false],
+    ];
+    for (const [id, text, x, y, checked] of scopeOptions) {
+      const box = form.createCheckBox(`client.${id}`);
+      box.addToPage(page, {
+        x,
+        y,
+        width: 13,
+        height: 13,
+        borderColor: rgb(0.55, 0.6, 0.6),
+        backgroundColor: rgb(1, 1, 1),
+        textColor: INK,
+        font: regular,
+        fontSize: 10,
+      });
+      if (checked) box.check();
+      page.drawText(text, { x: x + 20, y: y + 3, size: 9, font: regular, color: BODY });
+    }
+
+    label('INVOICE DELIVERY', 64, 412);
+    const invoice = form.createRadioGroup('client.invoice');
+    for (const [text, x, selected] of [
+      ['Email', 175, true],
+      ['Post', 255, false],
+      ['Portal', 320, false],
+    ]) {
+      invoice.addOptionToPage(text, page, {
+        x,
+        y: 406,
+        width: 13,
+        height: 13,
+        borderColor: rgb(0.55, 0.6, 0.6),
+        backgroundColor: rgb(1, 1, 1),
+        textColor: INK,
+        font: regular,
+        fontSize: 10,
+      });
+      if (selected) invoice.select(text);
+      page.drawText(text, { x: x + 20, y: 408, size: 9, font: regular, color: BODY });
+    }
+
+    const notes = form.createTextField('client.notes');
+    notes.enableMultiline();
+    notes.setText('Please include the wholesale page in the first design review. Launch is targeted for late April.');
+    notes.addToPage(page, {
+      ...fieldStyle,
+      x: 64,
+      y: 230,
+      width: 484,
+      height: 118,
+    });
+
+    drawRule(page, 64, 190, 484);
+    page.drawText('INTERNAL USE ONLY', { x: 64, y: 170, size: 6.4, font: bold, color: MUTED });
+    page.drawText('Scope confirmed by both parties before kickoff. Store signed copy in the shared client folder.', {
+      x: 64,
+      y: 154,
+      size: 8,
+      font: regular,
+      color: BODY,
+    });
+    drawRule(page, 64, 40, 484);
+    page.drawText('NORTHWIND STUDIO', { x: 64, y: 24, size: 7, font: regular, color: MUTED });
+    page.drawText('CLIENT INTAKE  /  01 OF 01', { x: 250, y: 24, size: 7, font: regular, color: MUTED });
+    page.drawText('CONFIDENTIAL', { x: 505, y: 24, size: 7, font: regular, color: MUTED });
+
+    form.updateFieldAppearances(regular);
+    return doc.save();
+  })();
+}
+
 async function main() {
   fs.rmSync(STAGE, { recursive: true, force: true });
   fs.mkdirSync(STAGE, { recursive: true });
 
   const agreement = await makeAgreement();
   const invoice = await makeInvoice();
+  const intake = await makeIntakeForm();
   fs.writeFileSync(path.join(STAGE, 'Services-Agreement.pdf'), agreement);
   fs.writeFileSync(path.join(STAGE, 'Invoice-Template.pdf'), invoice);
+  fs.writeFileSync(path.join(STAGE, 'Harbor-Pine-Intake.pdf'), intake);
   fs.writeFileSync(path.join(STAGE, 'Onboarding-Checklist.md'), makeMarkdown(), 'utf8');
   fs.writeFileSync(path.join(STAGE, 'Project-Brief.txt'), makeBrief(), 'utf8');
 
@@ -522,6 +664,7 @@ async function main() {
   const files = [
     ['Services-Agreement.pdf', 'application/pdf', '2026-12-15T09:12:00.000Z'],
     ['Invoice-Template.pdf', 'application/pdf', '2026-12-15T09:13:00.000Z'],
+    ['Harbor-Pine-Intake.pdf', 'application/pdf', '2026-12-16T11:20:00.000Z'],
     ['Onboarding-Checklist.md', 'text/markdown', '2026-12-17T14:26:00.000Z'],
     ['Project-Brief.txt', 'text/plain', '2026-12-18T10:04:00.000Z'],
     ['Brand-Notes.png', 'image/png', '2026-12-18T10:06:00.000Z'],
