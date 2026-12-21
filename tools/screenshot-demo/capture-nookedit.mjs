@@ -66,7 +66,51 @@ console.log('edit', await clickButton('Edit'));
 await sleep(900);
 await snap('edit-mode.png');
 
-// 5. Annotations panel, select the highlight on page 2.
+// 5. Page operations: open Insert from PDF with a fictional library PDF.
+const demoRoot =
+  process.env.NOOKSUITE_DEMO_LIBRARY_ROOT || 'C:\\NookSuite\\Harbor-Pine';
+const library = JSON.parse(
+  fs.readFileSync(path.join(demoRoot, '.nooksuite', 'library.json'), 'utf8'),
+);
+const invoiceRecord = Object.values(library.records).find(
+  (record) => record.name === 'Invoice-Template.pdf',
+);
+if (!invoiceRecord) {
+  throw new Error('Invoice-Template.pdf is missing from the demo library');
+}
+console.log('fit page', await clickButton('Fit page'));
+await sleep(600);
+console.log('insert', await clickButton('Insert'));
+await sleep(700);
+console.log('from pdf', await clickButton('From PDF'));
+await sleep(400);
+const dom = await client.send('DOM.getDocument', { depth: -1 });
+const input = await client.send('DOM.querySelector', {
+  nodeId: dom.root.nodeId,
+  selector: 'input[type=file][accept*="pdf"]',
+});
+await client.send('DOM.setFileInputFiles', {
+  nodeId: input.nodeId,
+  files: [path.join(demoRoot, ...invoiceRecord.path.split('/'))],
+});
+await wait(`/Invoice-Template\\.pdf/.test(document.body.innerText)`);
+await sleep(400);
+await client.evaluate(`(() => {
+  const el = document.querySelector('.insert-range input');
+  if (!el) return false;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+  setter.call(el, '1');
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+})()`);
+await sleep(500);
+await snap('edit-pages.png');
+console.log('cancel insert', await clickButton('Cancel'));
+await sleep(500);
+
+// 6. Fit width again, open the annotations panel, select the highlight on page 2.
+console.log('fit width', await clickButton('Fit width'));
+await sleep(900);
 console.log('annotate', await clickButton('Annotate', false));
 await wait(`!!document.querySelector('.pdf-annotation-open')`);
 await sleep(600);
