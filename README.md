@@ -123,7 +123,7 @@ Tagged builds are attached to [GitHub Releases](https://github.com/anti00noir/no
 | Tool | Tag | Assets |
 | --- | --- | --- |
 | NookBin | `nookbin-v0.2.1` | `NookBin_0.2.1.zip`, `SHA256SUMS.txt` |
-| NookEdit | `nookedit-v0.4.0` | `NookEdit_0.4.0_x64-setup.exe`, `nooksuite-host-setup.exe`, `SHA256SUMS.txt` |
+| NookEdit | `nookedit-v0.5.0` | `NookEdit_0.5.0_x64-setup.exe`, `nooksuite-host-setup.exe`, `SHA256SUMS.txt` |
 
 `.github/workflows/release.yml` builds one tool per tag, refuses a tag that
 disagrees with the packaged version, writes the checksum file, and publishes.
