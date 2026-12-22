@@ -8,6 +8,29 @@
 
 export const releases = [
   {
+    id: 'nookedit-0.5.0',
+    tool: 'nookedit',
+    version: '0.5.0',
+    status: 'published',
+    publishedAt: '2026-12-22T22:18:08Z',
+    url: 'https://github.com/anti00noir/nooksuite/releases/tag/nookedit-v0.5.0',
+    summary:
+      'The true redaction slice: mark areas on a PDF page, remove the text, images, paths, and annotations under them, and paint black boxes in their place.',
+    items: [
+      'Edit mode gains a Redact tool: drag to mark areas on source pages, review, reveal, or remove them in the sidebar, and undo/redo with the rest of the PDF edits.',
+      'Saving, exporting, splitting, or extracting with pending marks asks for confirmation because removed content cannot be recovered.',
+      'Redaction rewrites page content streams to drop intersecting text runs, painted paths, images, inline images, and Form XObjects, scrubs intersecting annotations and form widgets, clears widget values and /XFA, and paints black boxes last.',
+      'Unreachable content streams, XObjects, appearance streams, and widgets are pruned so their bytes are not serialized into the saved file.',
+      'The installer still runs the bundled helper setup, and SHA-256 checksums are published with the unsigned build.',
+    ],
+    assets: [
+      { name: 'NookEdit_0.5.0_x64-setup.exe', href: 'https://github.com/anti00noir/nooksuite/releases/download/nookedit-v0.5.0/NookEdit_0.5.0_x64-setup.exe' },
+      { name: 'nooksuite-host-setup.exe', href: 'https://github.com/anti00noir/nooksuite/releases/download/nookedit-v0.5.0/nooksuite-host-setup.exe' },
+      { name: 'SHA256SUMS.txt', href: 'https://github.com/anti00noir/nooksuite/releases/download/nookedit-v0.5.0/SHA256SUMS.txt' },
+    ],
+    checksum: '508a9b41129ab70e867a830210176c6d71d55021843e2320dd80ba91e78f788a',
+  },
+  {
     id: 'nookedit-0.4.0',
     tool: 'nookedit',
     version: '0.4.0',

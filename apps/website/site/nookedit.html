@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark" />
-  <meta name="description" content="NookEdit is a local-first desktop library for text, Markdown, PDF, images, and office previews, with page operations, annotations, and in-place PDF line edits." />
+  <meta name="description" content="NookEdit is a local-first desktop library for text, Markdown, PDF, images, and office previews, with content-removing redaction, page operations, annotations, and in-place PDF line edits." />
   <title>NookEdit — NookSuite</title>
   <!-- @meta -->
   <link rel="stylesheet" href="css/site.css" />
@@ -77,6 +77,14 @@
           Stamp annotation stores the geometry and original text, so reopening
           the PDF shows one editable line instead of a stack of painted copies.
         </p>
+        <p>
+          Redaction is separate from flattening: marked areas are rewritten out
+          of the content stream (intersecting text runs, painted paths, images,
+          and Form XObjects), intersecting annotations and widget values are
+          scrubbed, a black box is painted last, and unreachable objects are
+          pruned before saving. Saving, exporting, splitting, or extracting
+          with pending marks asks for confirmation first.
+        </p>
       </details>
 
       <details class="details">
@@ -95,11 +103,11 @@
         <p>
           The headless harness launches the built Tauri window, drives the same
           commands the UI uses, and checks page operations, form values,
-          annotations, text edits, encoding round trips, office previews, and
-          sandbox behavior. It also benchmarks a 100-page PDF; the Phase 0
-          headless run measured 87 ms for the first page and about 17.5 ms per
-          page (57 pages per second) on this machine. Those numbers are a
-          fixture result, not a universal claim.
+          annotations, text edits, content-removing redaction, encoding round
+          trips, office previews, and sandbox behavior. It also benchmarks a
+          100-page PDF; the Phase 0 headless run measured 87 ms for the first
+          page and about 17.5 ms per page (57 pages per second) on this machine.
+          Those numbers are a fixture result, not a universal claim.
         </p>
       </details>
     </section>

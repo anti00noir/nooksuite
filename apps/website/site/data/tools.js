@@ -83,7 +83,7 @@ export const tools = [
       },
       {
         label: 'NookSuite Helper (.exe)',
-        href: `${site.repo}/releases/download/nookedit-v0.4.0/nooksuite-host-setup.exe`,
+        href: `${site.repo}/releases/download/nookedit-v0.5.0/nooksuite-host-setup.exe`,
       },
       {
         label: 'Release notes',
@@ -113,9 +113,9 @@ export const tools = [
     kind: 'Desktop editor',
     tagline: 'Light-touch edits right before a file leaves your hands.',
     summary:
-      'A local-first document library for text, Markdown, PDF, images, and read-only office previews, with page insert/extract, ranged merges, inline form filling, annotations, in-place line edits, search, and unified undo/redo.',
+      'A local-first document library for text, Markdown, PDF, images, and read-only office previews, with content-removing redaction, page insert/extract, ranged merges, inline form filling, annotations, in-place line edits, search, and unified undo/redo.',
     status: { label: 'Alpha', tone: 'alpha' },
-    version: '0.4.0',
+    version: '0.5.0',
     releaseState: 'published',
     platforms: ['Windows'],
     requirements: ['Windows 10/11', 'WebView2 (installed if missing)'],
@@ -135,7 +135,7 @@ export const tools = [
       },
       {
         title: 'PDF work without a second app',
-        body: 'Rotate, reorder, duplicate, delete, insert, and extract pages; insert blank, external-PDF, or image pages and merge files in a chosen order with page ranges; fill AcroForm fields from the panel or directly on the page; add notes, highlights, underline, strikeout, squiggly markup, ink, resizable free-text boxes, and typed, drawn, or uploaded signatures; then move, resize, edit, recolor, or delete saved annotations before saving. PDFs open in Read mode and switch to Edit for tools, inline typing, and one shared properties bar. Find (Ctrl+F) searches pages and unsaved text edits, one undo/redo stack covers page, form, annotation, and text changes, and flattening is an export option that leaves the library copy editable.',
+        body: 'Rotate, reorder, duplicate, delete, insert, and extract pages; insert blank, external-PDF, or image pages and merge files in a chosen order with page ranges; fill AcroForm fields from the panel or directly on the page; add notes, highlights, underline, strikeout, squiggly markup, ink, resizable free-text boxes, and typed, drawn, or uploaded signatures; then move, resize, edit, recolor, or delete saved annotations before saving. Redact marks areas on a page and removes intersecting text, painted paths, images, and Form XObjects from the saved PDF, scrubs intersecting annotations and widgets, and paints black boxes in their place. PDFs open in Read mode and switch to Edit for tools, inline typing, and one shared properties bar. Find (Ctrl+F) searches pages and unsaved text edits, one undo/redo stack covers page, form, annotation, text, and redaction changes, and flattening is an export option that leaves the library copy editable.',
       },
       {
         title: 'Line edits that reopen as one line',
@@ -160,19 +160,20 @@ export const tools = [
       'Undo/redo history is in memory, keeps at most 100 steps, and clears when the PDF is saved, reverted, or reopened.',
       'Inserted blank, external-PDF, and image pages are preview-only until Save; they can be moved, rotated, duplicated, deleted, and undone beforehand, while text editing, search, annotations, and inline form controls apply after saving.',
       'Extracted and merged PDFs, and pages copied from another PDF, keep page content, rotations, and page annotations but not document-level outlines or AcroForm definitions.',
+      'Redaction marks apply only to source pages; inserted pages cannot be marked until saved. Whole intersecting text runs, painted paths, and Form XObjects are removed, so content partly overlapping a mark can be over-redacted, and document metadata and attachments are not changed.',
     ],
     downloads: [
       {
-        label: 'Download NookEdit 0.4.0 (installer)',
-        href: `${site.repo}/releases/download/nookedit-v0.4.0/NookEdit_0.4.0_x64-setup.exe`,
+        label: 'Download NookEdit 0.5.0 (installer)',
+        href: `${site.repo}/releases/download/nookedit-v0.5.0/NookEdit_0.5.0_x64-setup.exe`,
       },
       {
         label: 'NookSuite Helper (.exe)',
-        href: `${site.repo}/releases/download/nookedit-v0.4.0/nooksuite-host-setup.exe`,
+        href: `${site.repo}/releases/download/nookedit-v0.5.0/nooksuite-host-setup.exe`,
       },
       {
         label: 'Release notes',
-        href: `${site.repo}/releases/tag/nookedit-v0.4.0`,
+        href: `${site.repo}/releases/tag/nookedit-v0.5.0`,
       },
     ],
     install: {
