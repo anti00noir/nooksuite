@@ -16,6 +16,165 @@ type LibraryReport = {
   reopenedText: string;
 };
 
+function latin1Bytes(data: Uint8Array): string {
+  let output = '';
+  for (let offset = 0; offset < data.length; offset += 8192) {
+    output += String.fromCharCode(
+      ...data.subarray(offset, Math.min(data.length, offset + 8192)),
+    );
+  }
+  return output;
+}
+
+/**
+ * Add decoded `<hex>` strings found inside a content stream. PDF text shown
+ * with standard fonts is usually encoded as hex, so searching the raw stream
+ * alone would never match the visible words.
+ */
+function decodePdfHexStrings(text: string): string {
+  let added = '';
+  const pattern = /<([0-9A-Fa-f\s]+)>/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text)) !== null) {
+    const hex = match[1].replace(/\s+/g, '');
+    if (hex.length < 2 || hex.length % 2 !== 0) continue;
+    let decoded = '';
+    for (let index = 0; index < hex.length; index += 2) {
+      decoded += String.fromCharCode(parseInt(hex.slice(index, index + 2), 16));
+    }
+    added += `${decoded}\n`;
+  }
+  return added;
+}
+
+async function decodedPdfStreamText(stream: unknown): Promise<string | null> {
+  const pdfLib = await import('pdf-lib');
+  if (stream instanceof pdfLib.PDFRawStream) {
+    try {
+      return latin1Bytes(pdfLib.decodePDFRawStream(stream).decode());
+    } catch {
+      return null;
+    }
+  }
+  if (stream instanceof pdfLib.PDFStream) {
+    try {
+      const value = stream as unknown as {
+        getUnencodedContents?: () => Uint8Array;
+      };
+      const bytes =
+        typeof value.getUnencodedContents === 'function'
+          ? value.getUnencodedContents()
+          : stream.getContents();
+      return latin1Bytes(bytes);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** Decoded contents of one page's content streams (all streams concatenated). */
+async function readPdfPageContentText(
+  bytes: Uint8Array,
+  pageIndex: number,
+): Promise<string> {
+  const pdfLib = await import('pdf-lib');
+  const document = await pdfLib.PDFDocument.load(bytes);
+  const contents = document.getPage(pageIndex).node.Contents();
+  if (!contents) return '';
+  const entries =
+    contents instanceof pdfLib.PDFArray ? contents.asArray() : [contents];
+  let output = '';
+  for (const entry of entries) {
+    const resolved =
+      entry instanceof pdfLib.PDFRef
+        ? document.context.lookup(entry)
+        : entry;
+    const text = await decodedPdfStreamText(resolved);
+    if (text) output += text;
+  }
+  return output;
+}
+
+/**
+ * Collect every string, dictionary name, number, and decoded stream (content,
+ * metadata, font data, appearance streams) in a PDF. Redaction tests use this
+ * to check the deleted text is gone from the whole file, not just hidden from
+ * page text extraction.
+ */
+async function collectPdfText(bytes: Uint8Array): Promise<string> {
+  const pdfLib = await import('pdf-lib');
+  const document = await pdfLib.PDFDocument.load(bytes);
+  const seen = new Set<unknown>();
+  const parts: string[] = [];
+
+  const visit = (value: unknown, depth: number) => {
+    if (!value || depth > 100 || seen.has(value)) return;
+    seen.add(value);
+
+    if (value instanceof pdfLib.PDFRef) {
+      visit(document.context.lookup(value), depth + 1);
+      return;
+    }
+    if (
+      value instanceof pdfLib.PDFString ||
+      value instanceof pdfLib.PDFHexString
+    ) {
+      parts.push(value.decodeText());
+      return;
+    }
+    if (value instanceof pdfLib.PDFName) {
+      parts.push(value.decodeText());
+      return;
+    }
+    if (value instanceof pdfLib.PDFNumber) {
+      parts.push(String(value.asNumber()));
+      return;
+    }
+    if (value instanceof pdfLib.PDFDict) {
+      for (const [key, child] of value.entries()) {
+        visit(key, depth + 1);
+        visit(child, depth + 1);
+      }
+      return;
+    }
+    if (value instanceof pdfLib.PDFArray) {
+      for (let index = 0; index < value.size(); index += 1) {
+        visit(value.get(index), depth + 1);
+      }
+      return;
+    }
+    if (value instanceof pdfLib.PDFStream) {
+      visit(value.dict, depth + 1);
+      const streamText =
+        value instanceof pdfLib.PDFRawStream
+          ? (() => {
+              try {
+                return latin1Bytes(pdfLib.decodePDFRawStream(value).decode());
+              } catch {
+                return null;
+              }
+            })()
+          : (() => {
+              try {
+                return latin1Bytes(value.getContents());
+              } catch {
+                return null;
+              }
+            })();
+      if (streamText !== null) {
+        parts.push(streamText);
+        parts.push(decodePdfHexStrings(streamText));
+      }
+    }
+  };
+
+  for (const [, value] of document.context.enumerateIndirectObjects()) {
+    visit(value, 0);
+  }
+  return parts.join('\n');
+}
+
 // Runs the benchmark and library check inside a real Tauri/WebView2 window,
 // writes the report, and exits. scripts/run-headless.mjs watches for the file.
 export async function runHeadless(config: HeadlessConfig) {
@@ -1783,6 +1942,195 @@ export async function runHeadless(config: HeadlessConfig) {
     }
   }
 
+  // True redaction: remove a line of text and a filled form widget, then check
+  // the content is gone from page text, raw content streams, annotations, and
+  // the field tree while the black box stays painted.
+  if (config.pdfPath && config.formPath && config.libraryRoot) {
+    const root = config.libraryRoot;
+
+    try {
+      const { buildEditedPdfBytes, identityPlan } = await import(
+        './lib/pdf-pages'
+      );
+      const { readPageText } = await import('./lib/pdf-text');
+      const { pdfjs } = await import('./lib/pdf');
+      const pdfLib = await import('pdf-lib');
+
+      const outcome = await api.importDocuments(root, [config.pdfPath]);
+      const record = outcome.imported[0];
+      if (!record) {
+        throw new Error(outcome.errors[0] ?? 'The PDF fixture was not imported.');
+      }
+      const source = new Uint8Array(
+        await api.readDocumentBytes(root, record.id),
+      );
+      const sourceTask = pdfjs.getDocument({ data: source.slice() });
+      const sourcePdf = await sourceTask.promise;
+      const plan = identityPlan(sourcePdf.numPages);
+      const lines = await readPageText(await sourcePdf.getPage(1));
+      const line5 = lines.find((line) => line.text.includes('Line 5:'));
+      if (!line5) {
+        throw new Error('The PDF fixture has no Line 5 to redact.');
+      }
+      const rect = [
+        line5.rect[0] - 2,
+        line5.rect[1] - 2,
+        line5.rect[2] + 4,
+        line5.rect[3] + 4,
+      ] as [number, number, number, number];
+      const savedBytes = await buildEditedPdfBytes(
+        sourcePdf,
+        plan,
+        sourcePdf.numPages,
+        false,
+        [],
+        [],
+        [],
+        false,
+        [
+          {
+            id: 'headless-redaction-text',
+            entryKey: plan[0].key,
+            page: 0,
+            rect,
+          },
+        ],
+      );
+      await sourceTask.destroy();
+
+      const lineHex = (value: string) =>
+        [...value]
+          .map((char) => char.charCodeAt(0).toString(16).padStart(2, '0'))
+          .join('');
+      const afterTask = pdfjs.getDocument({ data: savedBytes.slice() });
+      const afterPdf = await afterTask.promise;
+      const afterPage = await afterPdf.getPage(1);
+      const afterText = (await afterPage.getTextContent()).items
+        .map((item) => ('str' in item ? item.str : ''))
+        .join(' ');
+      const pageContent = await readPdfPageContentText(savedBytes, 0);
+      const loweredContent = pageContent.toLowerCase();
+      const textRemoved =
+        !afterText.includes('Line 5:') &&
+        afterText.includes('Line 4:') &&
+        afterText.includes('Line 6:');
+      const rawRemoved =
+        !loweredContent.includes(lineHex('Line 5:')) &&
+        loweredContent.includes(lineHex('Line 4:'));
+      const boxPresent = /re\s+f/i.test(pageContent);
+
+      let boxPainted = false;
+      try {
+        const viewport = afterPage.getViewport({ scale: 1 });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        await afterPage.render({ canvas, viewport }).promise;
+        const pixel = canvas
+          .getContext('2d')
+          ?.getImageData(
+            Math.round(viewport.convertToViewportPoint(
+              rect[0] + rect[2] / 2,
+              rect[1] + rect[3] / 2,
+            )[0]),
+            Math.round(viewport.convertToViewportPoint(
+              rect[0] + rect[2] / 2,
+              rect[1] + rect[3] / 2,
+            )[1]),
+            1,
+            1,
+          ).data;
+        boxPainted =
+          !!pixel &&
+          pixel[0] <= 32 &&
+          pixel[1] <= 32 &&
+          pixel[2] <= 32 &&
+          pixel[3] > 200;
+      } catch {
+        boxPainted = false;
+      }
+      await afterTask.destroy();
+
+      // Filled form widget redaction: the field and its value must disappear.
+      const formOutcome = await api.importDocuments(root, [config.formPath]);
+      const formRecord = formOutcome.imported[0];
+      if (!formRecord) {
+        throw new Error(
+          formOutcome.errors[0] ?? 'The form fixture was not imported.',
+        );
+      }
+      const formSource = new Uint8Array(
+        await api.readDocumentBytes(root, formRecord.id),
+      );
+      const filledDoc = await pdfLib.PDFDocument.load(formSource);
+      filledDoc
+        .getForm()
+        .getTextField('applicant.name')
+        .setText('Headless Secret Name');
+      const filledBytes = await filledDoc.save();
+      const filledTask = pdfjs.getDocument({ data: filledBytes.slice() });
+      const filledPdf = await filledTask.promise;
+      const filledPlan = identityPlan(1);
+      const formSaved = await buildEditedPdfBytes(
+        filledPdf,
+        filledPlan,
+        1,
+        true,
+        [],
+        [],
+        [],
+        false,
+        [
+          {
+            id: 'headless-redaction-widget',
+            entryKey: filledPlan[0].key,
+            page: 0,
+            rect: [44, 624, 310, 32],
+          },
+        ],
+      );
+      await filledTask.destroy();
+
+      const formAfterTask = pdfjs.getDocument({ data: formSaved.slice() });
+      const formAfterPdf = await formAfterTask.promise;
+      const formWidgets = (
+        await (await formAfterPdf.getPage(1)).getAnnotations()
+      ).filter((annotation) => annotation.subtype === 'Widget');
+      await formAfterTask.destroy();
+      const formAfterDoc = await pdfLib.PDFDocument.load(formSaved);
+      const fieldNames = formAfterDoc
+        .getForm()
+        .getFields()
+        .map((field) => field.getName());
+      const allText = await collectPdfText(formSaved);
+      const fieldRemoved = !fieldNames.includes('applicant.name');
+      const widgetRemoved = formWidgets.length === 5;
+      const secretGone = !allText.includes('Headless Secret Name');
+
+      report.pdfRedaction = {
+        textRemoved,
+        rawRemoved,
+        boxPresent,
+        boxPainted,
+        fieldRemoved,
+        fieldCount: fieldNames.length,
+        widgetCount: formWidgets.length,
+        widgetRemoved,
+        secretGone,
+        survived:
+          textRemoved &&
+          rawRemoved &&
+          boxPresent &&
+          boxPainted &&
+          fieldRemoved &&
+          widgetRemoved &&
+          secretGone,
+      };
+    } catch (error) {
+      report.pdfRedactionError = describeError(error);
+    }
+  }
+
   // Exercise the unified undo/redo stack and document search helpers used by
   // read/edit mode, inline typing, and searching edited text.
   if (config.pdfPath && config.libraryRoot) {
@@ -1849,6 +2197,7 @@ export async function runHeadless(config: HeadlessConfig) {
         formValues: {},
         annotations: EMPTY_ANNOTATION_EDITOR_STATE,
         textEdits: [],
+        redactions: [],
       };
       const rotatedPlan = planReducer(
         { plan, history: [] },

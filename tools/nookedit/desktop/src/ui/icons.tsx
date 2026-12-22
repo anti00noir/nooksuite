@@ -373,3 +373,12 @@ export function EyeIcon(props: IconProps) {
     </Icon>
   );
 }
+
+export function RedactIcon(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <rect x="5" y="5" width="14" height="14" rx="1.5" />
+      <path d="M9 5v14M15 5v14M5 9h14M5 15h14" />
+    </Icon>
+  );
+}

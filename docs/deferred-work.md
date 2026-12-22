@@ -1,6 +1,6 @@
 # Deferred work
 
-Last updated: 2026-12-19
+Last updated: 2026-12-23
 
 The NookEdit UI/UX rollout (foundation, shared shell, library workspace, and
 keyboard/navigation polish) is complete. This file records the work that was
@@ -38,6 +38,15 @@ intentionally deferred or remains a known limitation.
   dates can be changed, and saved annotations can be deleted. Note geometry
   cannot be resized, ink is move-only, and annotation rotation cannot be
   changed.
+- **Redaction.** Marks apply only to source pages; inserted pages cannot be
+  marked until saved. Saving or exporting removes whole intersecting text runs,
+  painted paths, images, inline images, and Form XObjects (forms are dropped
+  whole rather than rewritten), so content partly overlapping a mark can be
+  over-redacted; clipping paths are kept as clips without painting. Intersecting
+  annotations are deleted and widget field values, appearances, and `/XFA` are
+  cleared, but document metadata and attachments are not modified. After saving,
+  applied redactions cannot be recovered; pending marks can still be removed or
+  undone before saving.
 - **Flatten on export.** The PDF **More** menu can flatten annotations and form
   fields into the exported copy only; the library copy stays editable. A
   flattened copy is final, hidden edit/source markers and widgets are removed,
