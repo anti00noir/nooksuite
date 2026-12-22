@@ -1,6 +1,7 @@
 import type { AnnotationDraft, PdfGeometry } from './pdf-annotations';
 import type { FormValue } from './pdf-forms';
 import type { PagePlan } from './pdf-pages';
+import type { PdfRedactionMark } from './pdf-redaction';
 import type { PdfTextEdit } from './pdf-text';
 
 export type AnnotationMove = { dx: number; dy: number };
@@ -40,6 +41,7 @@ export type PdfEditorSnapshot = {
   formValues: Record<string, FormValue>;
   annotations: AnnotationEditorState;
   textEdits: PdfTextEdit[];
+  redactions: PdfRedactionMark[];
 };
 
 export type PdfHistoryEntry = {

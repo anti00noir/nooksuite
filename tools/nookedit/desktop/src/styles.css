@@ -1818,6 +1818,110 @@ textarea.pdf-form-widget-text {
   pointer-events: auto;
 }
 
+.pdf-redaction-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  cursor: crosshair;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.pdf-redaction-layer.is-disabled {
+  cursor: not-allowed;
+}
+
+.pdf-redaction-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1.5px solid #e5484d;
+  background: rgba(229, 72, 77, 0.22);
+  pointer-events: none;
+}
+
+.pdf-redaction-box.is-drag {
+  border-style: dashed;
+  background: rgba(229, 72, 77, 0.14);
+}
+
+.pdf-redaction-box-index {
+  position: absolute;
+  top: -1px;
+  left: -1px;
+  min-width: 16px;
+  padding: 1px 4px;
+  border-radius: 0 0 3px 0;
+  background: #e5484d;
+  color: #fff;
+  font-size: 10px;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.pdf-redaction-inserted-note {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  max-width: 260px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: rgba(20, 20, 20, 0.82);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.pdf-redaction-warning {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  color: var(--danger-text);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.pdf-redaction-clear {
+  margin-top: 8px;
+}
+
+.pdf-redaction-list h3 {
+  margin: 12px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pdf-redaction-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.pdf-redaction-item-page {
+  padding: 2px 6px;
+  font-size: 11px;
+}
+
+.pdf-redaction-item-coords {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-redaction-item .pdf-annotation-remove {
+  align-self: center;
+}
+
 .pdf-annotation-svg {
   position: absolute;
   inset: 0;

@@ -1,6 +1,6 @@
 # NookEdit PDF slices
 
-Last updated: 2026-12-20
+Last updated: 2026-12-23
 
 NookEdit's PDF work ships one slice at a time, one branch per slice, so each
 change can be reviewed, tested, and released without mixing unrelated PDF
@@ -29,7 +29,7 @@ minor version while it is in the `0.x` range, and is published with its own
 | 1 | Signatures and annotation properties | `feat/pdf-signatures` | 0.2.0 | Released 2026-12-18 |
 | 2 | Interactive editing UX | `feat/pdf-editing-ux` | 0.3.0 | Released 2026-12-19 |
 | 3 | Page operations and inline form filling | `feat/pdf-page-ops` | 0.4.0 | Released 2026-12-20 |
-| 4 | True redaction | `feat/pdf-redaction` | 0.5.0 | Planned |
+| 4 | True redaction | `feat/pdf-redaction` | 0.5.0 | Implemented, pending release |
 | 5 | Encryption, certificate signatures, compression, metadata | `feat/pdf-security-metadata` | 0.6.0 | Later |
 
 ### Slice 1 — Signatures (NookEdit 0.2.0)
@@ -247,12 +247,85 @@ Tests for this slice:
   signature, text-edit, search, history, and compose headless checks remain
   green.
 
-### Slice 4 — True redaction (planned)
+### Slice 4 — True redaction (NookEdit 0.5.0)
 
-Content-removing redaction (not just black boxes), validated by text
-extraction, with an irreversible-action warning. This is deliberately separate
-from flattening: a flattened annotation is still recoverable from page content,
-while redaction removes it.
+Implemented on `feat/pdf-redaction`. Redaction removes the content under each
+marked area from the PDF instead of merely covering it, then paints a solid
+black box. This is deliberately separate from flattening: a flattened annotation
+is still recoverable from page content, while redaction removes it.
+
+What ships:
+
+- **Redact tool.** Edit mode's toolbar gains **Redact**. Drag on a source page
+  to mark a PDF-space rectangle. Pending areas draw in red over the page, and
+  the Redact sidebar lists them with their page, size, and remove/reveal
+  controls; **Clear all** removes every pending area. Marks follow their page
+  through rotation, reordering, and duplication, and participate in the unified
+  undo/redo stack.
+- **Content-removing redaction.** Saving or exporting with pending marks
+  rewrites each affected page: text runs, painted paths, images, inline images,
+  and Form XObjects that intersect a mark are removed from the content stream,
+  intersecting annotations and widgets are deleted, and a black box is painted
+  last. The saved page renders the box and pdf.js text extraction no longer
+  returns the removed line.
+- **Irreversible-action warning.** Saving, exporting, splitting, and extracting
+  with pending redactions open a confirmation dialog naming the document and
+  warning that removed text, images, and annotations cannot be recovered. A
+  saved redaction is baked into the library file; the black boxes are ordinary
+  page content afterwards.
+
+Decisions:
+
+- Marks are `PdfRedactionMark { id, entryKey, page, rect }`: `rect` is PDF user
+  space on the source page and `entryKey` ties the mark to its page-plan entry,
+  so page moves and rotations keep the mark on the right content. Integrating
+  through the same snapshot and history path as pages, annotations, forms, and
+  text keeps undo/redo consistent. Marks whose page was removed stay out of
+  save/export until restored, and inserted pages cannot be marked until saved
+  because their content does not exist as source-page operators yet.
+- `applyRedactions()` runs after `flattenDocument()` in
+  `buildEditedPdfBytes()`/`finalizeExtractedBytes()`, so flattening an
+  annotation or form into page content still gets redacted. It tokenizes the
+  page content stream and tracks the CTM, text matrix, font size, leading,
+  horizontal scale, graphics-state stack, and path bounds. Text-showing
+  operators (`Tj`, `TJ`, `'`, `"`), path paint operators, `Do`, and `BI` whose
+  bounds intersect a mark are omitted; everything else is kept in order.
+  Clipping paths that intersect are kept with `W`/`W*` and an `n` ending so the
+  clip survives without painting the redacted path. Each rewritten stream ends
+  with a newline so it cannot merge tokens with the appended black-box stream.
+- Intersecting annotations are removed from `/Annots`, including their popup
+  annotations and back-references from surviving annotations. Widgets have
+  their values, alternate text, and appearance streams cleared; empty parent
+  field nodes are pruned from the AcroForm field tree, and `/XFA` is dropped so
+  an XML copy cannot leak a scrubbed value. For the same reason, a page's
+  cached `/Thumb` is deleted.
+- Old content streams, removed XObject resources, annotation appearance
+  streams, and widget objects are not trusted to be gone just because they are
+  unlinked. After rewriting, the redaction pass traverses the catalog and
+  trailer and deletes every indirect object that is no longer reachable, so
+  stale streams and appearance dictionaries are not serialized into the saved
+  file. Redacting a whole Form XObject whose bounding box intersects a mark
+  removes the entire form (over-redaction is the safe direction), and resource
+  entries on shared resource dictionaries are left alone so other pages keep
+  drawing them.
+
+Tests for this slice:
+
+- The Tauri/WebView2 headless run redacts the `Line 5:` line on the first page
+  of `100-pages.pdf` through `buildEditedPdfBytes()`, then checks that pdf.js
+  text extraction lost only that line while `Line 4:` and `Line 6:` remain,
+  decoded page content no longer contains its hex-encoded bytes, a `re f`
+  operator was appended, and rendering the page paints the marked pixel black.
+  It also fills `applicant.name` on `form-sample.pdf`, redacts that widget, and
+  checks the field tree no longer contains the field, one widget is gone, the
+  other widgets remain, and a whole-document scan of strings, names, numbers,
+  and decoded streams (including hex strings) no longer contains the secret
+  value. It reports `pdfRedaction` and fails the run if any check is false.
+- Type check, production build, workspace tests, Rust tests, version checks,
+  and the debug headless check cover the new panel, overlay, save/export
+  confirmations, and redaction engine. Existing page, form, annotation,
+  signature, text-edit, search, history, and compose headless checks remain
+  green.
 
 ### Slice 5 — Later (planned)
 

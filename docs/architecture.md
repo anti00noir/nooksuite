@@ -248,7 +248,8 @@ than another branch in the viewer.
   annotation or a text line shows one shared properties bar, and selecting one
   kind clears the other. A selected text box gets an inline textarea (Enter
   commits, Shift+Enter inserts a newline, Escape cancels). Page-plan changes,
-  form values, annotation parameters, and text edits all record a
+  form values, annotation parameters, text edits, and pending redaction marks
+  all record a
   `PdfEditorSnapshot` into one pure-function history (`lib/pdf-history.ts`):
   consecutive same-tag changes coalesce within 1200 ms, up to 100 steps are
   kept, and saving, reverting, or reopening clears the stack. Undo/redo is
@@ -294,6 +295,25 @@ than another branch in the viewer.
   flattens AcroForm fields, and removes annotation dictionaries and hidden
   markers from the exported copy only. The saved library document and the
   normal save path remain unflattened.
+  Redaction (`lib/pdf-redaction.ts`) is separate from flattening and removes
+  content permanently. Edit mode's **Redact** tool drags PDF-space rectangles
+  on source pages; marks are keyed by page-plan entry so they follow page
+  edits, and they join the unified history. Saving, exporting, splitting, or
+  extracting with pending marks asks for confirmation, and `DocumentView`'s
+  export flow checks the viewer handle before choosing a destination.
+  `applyRedactions()` runs after flattening in
+  `buildEditedPdfBytes()`/`finalizeExtractedBytes()`: it tokenizes each marked
+  page's content stream and drops intersecting text-showing operators, painted
+  paths, images, inline images, and Form XObjects while tracking the CTM,
+  text matrices, font state, and graphics-state stack. It keeps intersecting
+  clipping paths as clips, removes intersecting annotations (with popups and
+  back-references), clears widget values and appearances, prunes childless
+  field nodes and `/XFA`, deletes the cached page thumbnail, and appends a
+  content stream painting black boxes last. Unreachable indirect objects are
+  then pruned by a catalog/trailer traversal so old content streams, XObjects,
+  and appearance streams are not serialized into the saved file. Whole text
+  runs, painted paths, and Form XObjects are removed when they intersect a
+  mark, so redaction can drop content extending beyond the box.
   **Split**, **Extract**, and **Merge PDFs** create new library documents by
   copying pages with pdf-lib and importing the result through `import_bytes`.
   Split writes one document per page or one range; Extract takes the checked
@@ -330,7 +350,8 @@ than another branch in the viewer.
 
 Export writes the current editor contents for text and Markdown (so unsaved
 edits are included) with the document's encoding and line endings, the edited
-PDF when page, form, annotation, or text edits are pending, a transformed image
+PDF when page, form, annotation, text, or redaction edits are pending, a
+transformed image
 as a new file, and copies bytes for untouched images, office documents, and
 unknown formats. Leaving the editor with unsaved changes asks first.
 
@@ -354,10 +375,17 @@ text boxes, or signatures resized from their corners. Signature color and date
 can be changed, and note geometry cannot be resized, ink is move-only, and
 annotations cannot be rotated. The unified properties bar covers annotations
 and text-line editing, and one undo/redo stack covers page, form, annotation,
-and text changes with coalesced repeated edits; flattening annotations
+text, and redaction changes with coalesced repeated edits; flattening
+annotations
 and form fields is offered only on explicit export and never changes the
 library copy. Inline form filling covers AcroForm widgets on source pages in
-Edit mode; inserted pages become fillable once saved.
+Edit mode; inserted pages become fillable once saved. Redaction marks apply
+only to source-page content; inserted pages cannot be marked until saved.
+Saving or exporting removes whole intersecting text runs, painted paths,
+images, and Form XObjects, so content that only partly overlaps a mark can be
+over-redacted. Redaction is page-level: it clears intersecting annotations and
+widget field values (dropping `/XFA`), but document metadata and attachments
+are not changed.
 Text editing changes one existing horizontal line at a time, preserving its
 position and size; there is no paragraph or page reflow. It handles left-to-right
 lines only, leaves rotated, mirrored, and vertical text read-only, and draws

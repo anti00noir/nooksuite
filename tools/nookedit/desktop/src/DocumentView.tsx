@@ -608,6 +608,14 @@ export function DocumentView({
     if (busy || loading) return;
 
     try {
+      if (
+        format.preview === 'pdf' &&
+        pdfRef.current?.needsRedactionConfirm()
+      ) {
+        const confirmed = await pdfRef.current.confirmRedactionExport();
+        if (!confirmed) return;
+      }
+
       const transformedImage =
         format.preview === 'image' && imageRef.current?.isDirty()
           ? imageRef.current

@@ -62,6 +62,46 @@ not auto-update.
 
 ## NookEdit
 
+### 0.5.0 — 2026-12-23
+
+The true redaction slice. Redaction removes the content under each marked area
+from the PDF rather than covering it, then paints a black box in its place.
+
+#### Added
+
+- **Redact tool.** Edit mode's toolbar gains **Redact**. Drag on a source page
+  to mark an area. Pending areas draw in red over the page, and the sidebar
+  lists each one with its page, size, go-to-page, and remove controls plus
+  **Clear all**. Marks follow their page through rotation, reordering, and
+  duplication, and participate in undo/redo.
+- **Content-removing redaction.** Saving or exporting with pending marks
+  rewrites each marked page: text runs, painted paths, images, inline images,
+  and Form XObjects that intersect a mark are removed from the content stream,
+  intersecting annotations and form widgets are removed, widget field values
+  and `/XFA` data are cleared, and a black box is painted last. Unreachable
+  objects (old content streams, XObjects, appearance streams, and widgets) are
+  pruned so their bytes are not written to the file.
+- **Irreversible-action warning.** Saving, exporting, splitting, and extracting
+  with pending redactions ask for confirmation first, naming the document and
+  warning that the removed text, images, and annotations cannot be recovered.
+
+#### Changed
+
+- Pending redactions count as unsaved PDF changes and are cleared after a
+  successful save or when the document is reverted or reopened.
+- Saving runs redaction after flattening, so a flattened annotation or form is
+  redacted too.
+
+#### Known limits
+
+- Redaction marks apply only to source pages; inserted pages cannot be marked
+  until saved.
+- Text runs, painted paths, images, and Form XObjects are removed whole when
+  they intersect a mark, so content partly overlapping a mark can be
+  over-redacted. Clipping paths are preserved as clips without painting.
+- Redaction edits page content, annotations, and form field values; document
+  metadata and attachments are not changed.
+
 ### 0.4.0 — 2026-12-20
 
 The page operations and inline form-filling slice. PDFs can gain blank,

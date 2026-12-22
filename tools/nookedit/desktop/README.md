@@ -66,8 +66,11 @@ fallback used by NookBin.
      **Extract** creates a new library document from checked pages in the
      current page order. The Form panel fills text, checkbox, radio, and
      dropdown widgets, and **Fill on page** overlays those controls directly on
-     the current page with shared values and undo history. The Annotations
-     panel lists notes, text markup, ink,
+     the current page with shared values and undo history. **Redact** marks
+     areas on a source page by dragging; pending boxes draw in red, and saving
+     or exporting removes the content under them, paints black boxes, and asks
+     for confirmation because the removed content cannot be recovered. The
+     Annotations panel lists notes, text markup, ink,
      text boxes, and signatures; the Note tool places a comment, the Highlight,
      Underline, Strikeout, and Squiggly tools mark a dragged area, the Draw tool
      records freehand strokes, the Text box tool places a resizable box whose
@@ -82,10 +85,11 @@ fallback used by NookBin.
      line at the same position and size. There is no reflow. **Find** or
      `Ctrl+F` searches every page in the current page order (including unsaved
      text edits) with highlighted matches and next/previous navigation. One
-     undo/redo stack covers page, form, annotation, and text changes. Save
-     rewrites the PDF; Export writes the edited copy without changing the
-     library. **Split** creates new library documents from the current pages,
-     either one per page or one range, and leaves the original untouched.
+     undo/redo stack covers page, form, annotation, text, and redaction
+     changes. Save rewrites the PDF; Export writes the edited copy without
+     changing the library. **Split** creates new library documents from the
+     current pages, either one per page or one range, and leaves the original
+     untouched.
    - Images show inline with rotate-left, rotate-right, and horizontal/vertical
      flip controls. Transforms are a preview: Export writes a new file in the
      original format (or PNG when the canvas cannot encode it) and the library
@@ -101,9 +105,9 @@ fallback used by NookBin.
    - Other formats show metadata and an export button.
 5. **Export** — save a copy anywhere. Text and Markdown export the current
    editor contents with the same encoding and line endings as the document,
-   even before saving; PDFs export pending page, form, annotation, and text
-   edits; transformed images export the rotated or flipped result; untouched
-   images, office documents, and unknown formats copy their bytes.
+   even before saving; PDFs export pending page, form, annotation, text, and
+   redaction edits; transformed images export the rotated or flipped result;
+   untouched images, office documents, and unknown formats copy their bytes.
    `Ctrl+Shift+S` exports a copy from any document.
 6. **Reopen** — the app opens the saved library on launch and shows what is on
    disk, including documents added by another NookSuite tool.
@@ -249,6 +253,10 @@ The script also sets `NOOKEDIT_HEADLESS_LIBRARY_ROOT` and
 - edits an existing PDF text line, reloads the saved PDF to confirm the marker,
   redraw, and hidden original, edits that line again, and moves its page to
   confirm the text edit follows,
+- redacts one text line from the PDF fixture and a filled form widget from the
+  form fixture, then confirms pdf.js text extraction, decoded content streams,
+  the field tree, and a whole-document object scan no longer contain the
+  removed text, a black box is painted, and the other lines and widgets remain,
 - records page, form, annotation, and text snapshots on the unified undo/redo
   stack, checks four-step undo/redo, same-tag coalescing, separate tags, redo
   branch clearing, and plan replacement, then searches the 100-page fixture
@@ -315,11 +323,14 @@ npm run spike:headless -- --debug          # force the debug build
   `src/PdfPropertiesBar.tsx` — shared properties bar for a selected annotation
   or text line; `src/PdfSearchBar.tsx` — document search controls;
   `src/PdfTextPanel.tsx` — read-only review of pending text edits;
+  `src/PdfRedactionPanel.tsx` — pending redaction list and warning;
   `src/PdfSplitDialog.tsx` — split mode and range picker;
   `src/PdfMergeDialog.tsx` — library PDF picker and ordering;
   `src/lib/pdf-pages.ts` — page-plan reducer and the pdf.js save/extract path;
   `src/lib/pdf-history.ts` — snapshot recording, coalescing, undo, and redo;
   `src/lib/pdf-search.ts` — planned-page text search and match rectangles;
+  `src/lib/pdf-redaction.ts` — content-stream redaction, annotation/widget
+  scrubbing, black boxes, and unreachable-object pruning;
   `src/lib/pdf-text.ts` — text-line grouping, marker parsing, fit, and color
   sampling;
   `src/lib/pdf-compose.ts` — merge/split byte builders (pdf-lib loaded on

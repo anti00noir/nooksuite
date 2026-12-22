@@ -712,6 +712,42 @@ if (report.pdfTextEditsError) {
   console.error(`pdf text edits error: ${report.pdfTextEditsError}`);
 }
 
+if (report.pdfRedaction) {
+  const {
+    textRemoved,
+    rawRemoved,
+    boxPresent,
+    boxPainted,
+    fieldRemoved,
+    widgetRemoved,
+    secretGone,
+    survived,
+  } = report.pdfRedaction;
+  console.log(
+    `pdf redaction: text=${textRemoved} raw=${rawRemoved} ` +
+      `box=${boxPresent}/${boxPainted} field=${fieldRemoved} ` +
+      `widget=${widgetRemoved} secretGone=${secretGone} survived=${survived}`,
+  );
+  if (
+    !textRemoved ||
+    !rawRemoved ||
+    !boxPresent ||
+    !boxPainted ||
+    !fieldRemoved ||
+    !widgetRemoved ||
+    !secretGone ||
+    !survived
+  ) {
+    process.exitCode = 1;
+    console.error('pdf redaction check failed');
+  }
+}
+
+if (report.pdfRedactionError) {
+  process.exitCode = 1;
+  console.error(`pdf redaction error: ${report.pdfRedactionError}`);
+}
+
 if (report.pdfEditing) {
   const {
     unifiedUndo,

@@ -58,6 +58,7 @@ import {
   type TextEditMarker,
 } from './pdf-text';
 import { pdfjs } from './pdf';
+import { applyRedactions, type PdfRedactionMark } from './pdf-redaction';
 
 /**
  * A page that does not come from the document being edited.
@@ -310,6 +311,7 @@ export async function buildEditedPdfBytes(
   savedChanges: SavedAnnotationChange[] = [],
   textEdits: PdfTextEdit[] = [],
   flatten = false,
+  redactions: PdfRedactionMark[] = [],
 ): Promise<Uint8Array> {
   if (plan.length === 0) {
     throw new Error('A PDF must keep at least one page.');
@@ -321,7 +323,8 @@ export async function buildEditedPdfBytes(
       annotations.length === 0 &&
       savedChanges.length === 0 &&
       textEdits.length === 0 &&
-      !flatten
+      !flatten &&
+      redactions.length === 0
     ) {
       return bytes;
     }
@@ -333,6 +336,7 @@ export async function buildEditedPdfBytes(
       savedChanges,
       textEdits,
       flatten,
+      redactions,
     );
   }
 
@@ -382,6 +386,7 @@ export async function buildEditedPdfBytes(
       savedChanges,
       textEdits,
       flatten,
+      redactions,
     );
   } finally {
     await baked?.destroy();
@@ -458,12 +463,14 @@ async function finalizeExtractedBytes(
   savedChanges: SavedAnnotationChange[],
   textEdits: PdfTextEdit[],
   flatten = false,
+  redactions: PdfRedactionMark[] = [],
 ): Promise<Uint8Array> {
   const needsRotation = plan.some((entry) => entry.rotation !== 0);
   const needsInserts = plan.some((entry) => entry.insert !== undefined);
   const needsAnnotations = annotations.length > 0;
   const needsSavedChanges = savedChanges.length > 0;
   const needsTextEdits = textEdits.length > 0;
+  const needsRedactions = redactions.length > 0;
   if (
     !needsRotation &&
     !needsInserts &&
@@ -471,7 +478,8 @@ async function finalizeExtractedBytes(
     !needsAnnotations &&
     !needsSavedChanges &&
     !needsTextEdits &&
-    !flatten
+    !flatten &&
+    !needsRedactions
   ) {
     return bytes;
   }
@@ -563,6 +571,10 @@ async function finalizeExtractedBytes(
 
   if (flatten) {
     await flattenDocument(document, pdfLib);
+  }
+
+  if (needsRedactions) {
+    await applyRedactions(document, plan, redactions, pdfLib);
   }
 
   return document.save();

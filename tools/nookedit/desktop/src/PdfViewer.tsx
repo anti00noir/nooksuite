@@ -19,12 +19,14 @@ import type {
   RenderTask,
 } from 'pdfjs-dist';
 
+import { ConfirmDialog } from './ConfirmDialog';
 import { PdfAnnotationPanel } from './PdfAnnotationPanel';
 import { PdfExtractDialog } from './PdfExtractDialog';
 import { PdfFormOverlay } from './PdfFormOverlay';
 import { PdfFormPanel } from './PdfFormPanel';
 import { PdfInsertDialog } from './PdfInsertDialog';
 import { PdfPropertiesBar } from './PdfPropertiesBar';
+import { PdfRedactionPanel } from './PdfRedactionPanel';
 import { PdfSearchBar } from './PdfSearchBar';
 import { PdfSplitDialog } from './PdfSplitDialog';
 import { PdfTextPanel } from './PdfTextPanel';
@@ -44,6 +46,7 @@ import {
   FormIcon,
   GridIcon,
   ImportIcon,
+  RedactIcon,
   RedoIcon,
   RevertIcon,
   SearchIcon,
@@ -91,6 +94,7 @@ import {
   type MarkupKind,
   type PageAnnotation,
   type PdfGeometry,
+  type PdfRect,
 } from './lib/pdf-annotations';
 import {
   measureSignatureTextWidth,
@@ -132,6 +136,11 @@ import {
   type PlanAction,
   type SavedAnnotationChange,
 } from './lib/pdf-pages';
+import {
+  isValidRect,
+  viewportRectToPdf,
+  type PdfRedactionMark,
+} from './lib/pdf-redaction';
 import { searchPdfText, type PdfSearchHit } from './lib/pdf-search';
 import {
   applyTextEdits,
@@ -199,6 +208,8 @@ export type PdfViewerHandle = {
   isDirty: () => boolean;
   save: () => Promise<boolean>;
   buildBytes: (flatten?: boolean) => Promise<Uint8Array>;
+  needsRedactionConfirm: () => boolean;
+  confirmRedactionExport: () => Promise<boolean>;
 };
 
 type Props = {
@@ -297,6 +308,11 @@ export function PdfViewer({
   const [extractOpen, setExtractOpen] = useState(false);
   const [extractBusy, setExtractBusy] = useState(false);
   const [inlineForm, setInlineForm] = useState(true);
+  const [redactions, setRedactions] = useState<PdfRedactionMark[]>([]);
+  const [redactionMode, setRedactionMode] = useState(false);
+  const [redactionConfirm, setRedactionConfirm] = useState<
+    'save' | 'export' | null
+  >(null);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -304,6 +320,10 @@ export function PdfViewer({
   const taskRef = useRef<PDFDocumentLoadingTask | null>(null);
   const annotationCounter = useRef(0);
   const textEditCounter = useRef(0);
+  const redactionCounter = useRef(0);
+  const redactionConfirmResolve = useRef<((ok: boolean) => void) | null>(
+    null,
+  );
   const historyRef = useRef<PdfHistory>(EMPTY_PDF_HISTORY);
   const editorSnapshotRef = useRef<PdfEditorSnapshot | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -311,6 +331,22 @@ export function PdfViewer({
   const skipTextCommitRef = useRef(false);
 
   const plan = planState.plan;
+  const activeRedactions = useMemo(
+    () =>
+      redactions.filter((mark) =>
+        plan.some((page) => page.key === mark.entryKey),
+      ),
+    [redactions, plan],
+  );
+  const redactionItems = useMemo(() => {
+    const pageByKey = new Map(
+      plan.map((page, index) => [page.key, index + 1]),
+    );
+    return redactions.map((mark) => ({
+      mark,
+      page: pageByKey.get(mark.entryKey) ?? null,
+    }));
+  }, [redactions, plan]);
   editorSnapshotRef.current = {
     plan,
     formValues,
@@ -325,6 +361,7 @@ export function PdfViewer({
       savedDates,
     },
     textEdits,
+    redactions,
   };
   const planDirty = !isIdentityPlan(plan, sourcePageCount);
   const formDirty = !formValuesEqual(formValues, savedFormValues);
@@ -394,9 +431,18 @@ export function PdfViewer({
   ]);
   const annotationDirty = drafts.length > 0 || savedChanges.length > 0;
   const textDirty = textEdits.length > 0;
-  const dirty = planDirty || formDirty || annotationDirty || textDirty;
+  const redactionDirty = activeRedactions.length > 0;
+  const dirty =
+    planDirty || formDirty || annotationDirty || textDirty || redactionDirty;
   const pageCount = plan.length;
   const entry = plan[pageNumber - 1];
+  const currentRedactions = useMemo(
+    () =>
+      entry
+        ? redactions.filter((mark) => mark.entryKey === entry.key)
+        : [],
+    [redactions, entry],
+  );
 
   // Fields keep the source page index they were read from. Show the page where
   // that source currently sits in the plan, and hide fields whose page was
@@ -634,6 +680,8 @@ export function PdfViewer({
     setTextEdits([]);
     setSelectedTextKey(null);
     setTextDraft('');
+    setRedactions([]);
+    setRedactionMode(false);
 
     void (async () => {
       const buffer = await api.readDocumentBytes(root, record.id);
@@ -954,6 +1002,7 @@ export function PdfViewer({
       savedChanges,
       textEdits,
       flatten,
+      activeRedactions,
     );
   }, [
     pdf,
@@ -965,16 +1014,41 @@ export function PdfViewer({
     drafts,
     savedChanges,
     textEdits,
+    activeRedactions,
   ]);
+
+  function requestRedactionConfirm(action: 'save' | 'export'): Promise<boolean> {
+    return new Promise((resolve) => {
+      redactionConfirmResolve.current?.(false);
+      redactionConfirmResolve.current = resolve;
+      setRedactionConfirm(action);
+    });
+  }
+
+  function settleRedactionConfirm(ok: boolean) {
+    const resolve = redactionConfirmResolve.current;
+    redactionConfirmResolve.current = null;
+    setRedactionConfirm(null);
+    resolve?.(ok);
+  }
 
   const save = useCallback(async () => {
     if (
       savingRef.current ||
-      (!planDirty && !formDirty && !annotationDirty && !textDirty)
+      (!planDirty &&
+        !formDirty &&
+        !annotationDirty &&
+        !textDirty &&
+        !redactionDirty)
     ) {
       return false;
     }
     if (!pdf) return false;
+
+    if (activeRedactions.length > 0) {
+      const confirmed = await requestRedactionConfirm('save');
+      if (!confirmed) return false;
+    }
 
     savingRef.current = true;
     setBusy(true);
@@ -999,6 +1073,8 @@ export function PdfViewer({
       setTextEdits([]);
       setSelectedTextKey(null);
       setTextDraft('');
+      setRedactions([]);
+      setRedactionMode(false);
       setSearchResults([]);
       setSearchIndex(-1);
       dispatch({ type: 'reset', pageCount: plan.length });
@@ -1017,6 +1093,8 @@ export function PdfViewer({
     formDirty,
     annotationDirty,
     textDirty,
+    redactionDirty,
+    activeRedactions,
     buildBytes,
     formValues,
     plan.length,
@@ -1028,6 +1106,10 @@ export function PdfViewer({
 
   async function splitPdf(ranges: PageRange[]) {
     if (!pdf) return;
+    if (activeRedactions.length > 0) {
+      const confirmed = await requestRedactionConfirm('export');
+      if (!confirmed) return;
+    }
 
     setSplitBusy(true);
     setBusy(true);
@@ -1082,6 +1164,10 @@ export function PdfViewer({
 
   async function extractPages(indices: number[]) {
     if (!pdf || indices.length === 0) return;
+    if (activeRedactions.length > 0) {
+      const confirmed = await requestRedactionConfirm('export');
+      if (!confirmed) return;
+    }
 
     setExtractBusy(true);
     setBusy(true);
@@ -1112,6 +1198,9 @@ export function PdfViewer({
     }
   }
 
+  const requestRedactionConfirmRef = useRef(requestRedactionConfirm);
+  requestRedactionConfirmRef.current = requestRedactionConfirm;
+
   useImperativeHandle(
     ref,
     () => ({
@@ -1120,9 +1209,15 @@ export function PdfViewer({
         !formValuesEqual(formValues, savedFormValues) ||
         drafts.length > 0 ||
         savedChanges.length > 0 ||
-        textEdits.length > 0,
+        textEdits.length > 0 ||
+        activeRedactions.length > 0,
       save,
       buildBytes,
+      needsRedactionConfirm: () => activeRedactions.length > 0,
+      confirmRedactionExport: () =>
+        activeRedactions.length > 0
+          ? requestRedactionConfirmRef.current('export')
+          : Promise.resolve(true),
     }),
     [
       plan,
@@ -1132,6 +1227,7 @@ export function PdfViewer({
       drafts,
       savedChanges,
       textEdits,
+      activeRedactions,
       save,
       buildBytes,
     ],
@@ -1262,6 +1358,7 @@ export function PdfViewer({
     setSavedColors(annotations.savedColors);
     setSavedDates(annotations.savedDates);
     setTextEdits(snapshot.textEdits);
+    setRedactions(snapshot.redactions ?? []);
     setPendingSignature(null);
     setSelectedId(null);
     setSelectedTextKey(null);
@@ -1738,8 +1835,63 @@ export function PdfViewer({
       setShowForm(false);
       setSignatureOpen(false);
       setPendingSignature(null);
+      setRedactionMode(false);
       clearSelection();
     }
+  }
+
+  function nextRedactionId(): string {
+    redactionCounter.current += 1;
+    return `nookedit-redaction-${Date.now().toString(36)}-${redactionCounter.current}`;
+  }
+
+  function addRedaction(rect: PdfRect) {
+    if (
+      !entry ||
+      entry.insert ||
+      busy ||
+      viewMode !== 'edit' ||
+      !redactionMode ||
+      !isValidRect(rect)
+    ) {
+      return;
+    }
+    pushHistory(null);
+    const mark: PdfRedactionMark = {
+      id: nextRedactionId(),
+      entryKey: entry.key,
+      page: entry.source,
+      rect,
+    };
+    setRedactions((current) => [...current, mark]);
+  }
+
+  function removeRedaction(id: string) {
+    if (busy) return;
+    pushHistory(null);
+    setRedactions((current) => current.filter((mark) => mark.id !== id));
+  }
+
+  function clearRedactions() {
+    if (busy || redactions.length === 0) return;
+    pushHistory(null);
+    setRedactions([]);
+  }
+
+  function toggleRedactionMode() {
+    if (redactionMode) {
+      setRedactionMode(false);
+      return;
+    }
+    cancelTextEditing();
+    setShowText(false);
+    setShowAnnotations(false);
+    setShowForm(false);
+    setSignatureOpen(false);
+    setPendingSignature(null);
+    setTool('select');
+    setMode('single');
+    setRedactionMode(true);
   }
 
   function openSearch() {
@@ -1826,6 +1978,8 @@ export function PdfViewer({
     setPendingSignature(null);
     setTool('select');
     setTextEdits([]);
+    setRedactions([]);
+    setRedactionMode(false);
     setSearchResults([]);
     setSearchIndex(-1);
     clearSelection();
@@ -1916,7 +2070,7 @@ export function PdfViewer({
                 icon={<RevertIcon />}
                 onClick={revert}
                 disabled={!dirty || busy}
-                title="Discard unsaved page, form, annotation, and text changes"
+                title="Discard unsaved page, form, annotation, text, and redaction changes"
               >
                 Revert
               </Button>
@@ -1945,6 +2099,7 @@ export function PdfViewer({
               setMode(next);
               if (next === 'grid') {
                 setShowText(false);
+                setRedactionMode(false);
                 cancelTextEditing();
               }
             }}
@@ -1987,7 +2142,10 @@ export function PdfViewer({
                   <Button
                     variant="ghost"
                     icon={<FormIcon />}
-                    onClick={() => setShowForm((value) => !value)}
+                    onClick={() => {
+                      setRedactionMode(false);
+                      setShowForm((value) => !value);
+                    }}
                     aria-pressed={showForm}
                     title="Show the fillable form fields"
                   >
@@ -1995,7 +2153,10 @@ export function PdfViewer({
                   </Button>
                   <Button
                     variant="ghost"
-                    onClick={() => setInlineForm((value) => !value)}
+                    onClick={() => {
+                      setRedactionMode(false);
+                      setInlineForm((value) => !value);
+                    }}
                     aria-pressed={inlineForm}
                     title="Fill form fields directly on the page"
                   >
@@ -2010,6 +2171,7 @@ export function PdfViewer({
                 onClick={() => {
                   cancelTextEditing();
                   setShowText(false);
+                  setRedactionMode(false);
                   setTool('select');
                   setShowAnnotations((value) => !value);
                 }}
@@ -2030,6 +2192,7 @@ export function PdfViewer({
                 onClick={() => {
                   cancelTextEditing();
                   setShowText(false);
+                  setRedactionMode(false);
                   setMode('single');
                   setSignatureOpen(true);
                 }}
@@ -2046,6 +2209,7 @@ export function PdfViewer({
                 onClick={() => {
                   cancelTextEditing();
                   setShowAnnotations(false);
+                  setRedactionMode(false);
                   setTool('select');
                   if (!showText) setMode('single');
                   setShowText((value) => !value);
@@ -2059,6 +2223,21 @@ export function PdfViewer({
                   : textEdits.length > 0
                     ? `Edit text (${textEdits.length})`
                     : 'Edit text'}
+              </Button>
+
+              <Button
+                variant="ghost"
+                icon={<RedactIcon />}
+                onClick={toggleRedactionMode}
+                aria-pressed={redactionMode}
+                title="Permanently remove content under marked areas"
+                disabled={!pdf || busy}
+              >
+                {redactionMode
+                  ? 'Hide redaction'
+                  : activeRedactions.length > 0
+                    ? `Redact (${activeRedactions.length})`
+                    : 'Redact'}
               </Button>
             </>
           )}
@@ -2264,8 +2443,10 @@ export function PdfViewer({
                   <AnnotationLayer
                     viewport={viewport}
                     annotations={currentAnnotations}
-                    tool={viewMode === 'edit' ? tool : 'select'}
-                    readOnly={viewMode !== 'edit'}
+                    tool={
+                      viewMode === 'edit' && !redactionMode ? tool : 'select'
+                    }
+                    readOnly={viewMode !== 'edit' || redactionMode}
                     selectedId={viewMode === 'edit' ? selectedId : null}
                     onAddNote={addNote}
                     onAddMarkup={addMarkup}
@@ -2281,7 +2462,7 @@ export function PdfViewer({
                     onEditText={changeAnnotationContents}
                   />
                 )}
-                {viewport && viewMode === 'edit' && showText && (
+                {viewport && viewMode === 'edit' && showText && !redactionMode && (
                   <TextEditLayer
                     viewport={viewport}
                     lines={currentTextLines}
@@ -2293,7 +2474,7 @@ export function PdfViewer({
                     onCancel={cancelTextEditing}
                   />
                 )}
-                {viewport && inlineFormActive && entry && (
+                {viewport && inlineFormActive && entry && !redactionMode && (
                   <PdfFormOverlay
                     viewport={viewport}
                     fields={inlineFields}
@@ -2301,6 +2482,15 @@ export function PdfViewer({
                     values={formValues}
                     busy={busy}
                     onChange={changeFormValue}
+                  />
+                )}
+                {viewport && viewMode === 'edit' && redactionMode && (
+                  <RedactionLayer
+                    viewport={viewport}
+                    marks={currentRedactions}
+                    insertedPage={!!entry?.insert}
+                    busy={busy}
+                    onAdd={addRedaction}
                   />
                 )}
               </div>
@@ -2357,6 +2547,18 @@ export function PdfViewer({
             }}
           />
         )}
+
+        {viewMode === 'edit' && redactionMode && (
+          <PdfRedactionPanel
+            items={redactionItems}
+            currentPage={pageNumber}
+            busy={busy}
+            onGoToPage={openPage}
+            onRemove={removeRedaction}
+            onClear={clearRedactions}
+            onClose={() => setRedactionMode(false)}
+          />
+        )}
       </div>
 
       {splitOpen && (
@@ -2398,6 +2600,7 @@ export function PdfViewer({
             setSelectedId(null);
             setTool('signature');
             setShowAnnotations(true);
+            setRedactionMode(false);
             setMode('single');
             setSignatureOpen(false);
             onNotice('Click the page to place the signature.');
@@ -2416,6 +2619,31 @@ export function PdfViewer({
               current.filter((item) => item.id !== id),
             );
           }}
+        />
+      )}
+
+      {redactionConfirm && (
+        <ConfirmDialog
+          busy={false}
+          title={
+            redactionConfirm === 'save'
+              ? 'Apply redactions and save?'
+              : 'Apply redactions to exported copy?'
+          }
+          body={`This permanently deletes the content under ${
+            activeRedactions.length
+          } redaction${
+            activeRedactions.length === 1 ? '' : 's'
+          } from ${
+            redactionConfirm === 'save'
+              ? `"${record.name}"`
+              : 'the exported PDF'
+          }. Once saved, the removed text, images, and annotations cannot be recovered from that file.`}
+          confirmLabel={
+            redactionConfirm === 'save' ? 'Redact and save' : 'Redact and export'
+          }
+          onCancel={() => settleRedactionConfirm(false)}
+          onConfirm={() => settleRedactionConfirm(true)}
         />
       )}
     </div>
@@ -3419,6 +3647,120 @@ function AnnotationLayer({
           </button>
         );
       })}
+    </div>
+  );
+}
+
+type RedactionLayerProps = {
+  viewport: PageViewport;
+  marks: PdfRedactionMark[];
+  insertedPage: boolean;
+  busy: boolean;
+  onAdd: (rect: PdfRect) => void;
+};
+
+function RedactionLayer({
+  viewport,
+  marks,
+  insertedPage,
+  busy,
+  onAdd,
+}: RedactionLayerProps) {
+  const layerRef = useRef<HTMLDivElement>(null);
+  const [drag, setDrag] = useState<{
+    start: { x: number; y: number };
+    end: { x: number; y: number };
+  } | null>(null);
+
+  function pointOf(event: ReactPointerEvent) {
+    const rect = layerRef.current?.getBoundingClientRect();
+    const left = rect?.left ?? 0;
+    const top = rect?.top ?? 0;
+    return {
+      x: Math.min(viewport.width, Math.max(0, event.clientX - left)),
+      y: Math.min(viewport.height, Math.max(0, event.clientY - top)),
+    };
+  }
+
+  function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (busy || insertedPage || event.button !== 0) return;
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const point = pointOf(event);
+    setDrag({ start: point, end: point });
+  }
+
+  function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!drag) return;
+    setDrag({ start: drag.start, end: pointOf(event) });
+  }
+
+  function handlePointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!drag) return;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    const start = drag.start;
+    const end = pointOf(event);
+    setDrag(null);
+    if (Math.abs(end.x - start.x) < 4 || Math.abs(end.y - start.y) < 4) return;
+    const rect = viewportRectToPdf(viewport, start, end);
+    if (isValidRect(rect)) onAdd(rect);
+  }
+
+  const dragBox = drag
+    ? {
+        left: Math.min(drag.start.x, drag.end.x),
+        top: Math.min(drag.start.y, drag.end.y),
+        width: Math.abs(drag.end.x - drag.start.x),
+        height: Math.abs(drag.end.y - drag.start.y),
+      }
+    : null;
+
+  return (
+    <div
+      ref={layerRef}
+      className={`pdf-redaction-layer${
+        insertedPage || busy ? ' is-disabled' : ''
+      }`}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={() => setDrag(null)}
+    >
+      {marks.map((mark, index) => {
+        const box = rectToViewport(viewport, mark.rect);
+        return (
+          <div
+            key={mark.id}
+            className="pdf-redaction-box"
+            style={{
+              left: box.left,
+              top: box.top,
+              width: Math.max(2, box.width),
+              height: Math.max(2, box.height),
+            }}
+          >
+            <span className="pdf-redaction-box-index">{index + 1}</span>
+          </div>
+        );
+      })}
+      {dragBox && (
+        <div
+          className="pdf-redaction-box is-drag"
+          style={{
+            left: dragBox.left,
+            top: dragBox.top,
+            width: dragBox.width,
+            height: dragBox.height,
+          }}
+        />
+      )}
+      {insertedPage && (
+        <p className="pdf-redaction-inserted-note">
+          Save the inserted page first, then mark redactions on it.
+        </p>
+      )}
     </div>
   );
 }
