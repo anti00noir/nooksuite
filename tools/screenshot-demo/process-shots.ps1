@@ -17,7 +17,8 @@ $map = @(
   @{ Src = 'edit-read.png';  Name = 'nookedit-read.png' },
   @{ Src = 'edit-detail.png'; Name = 'nookedit-edit.png' },
   @{ Src = 'edit-pages.png'; Name = 'nookedit-pages.png' },
-  @{ Src = 'edit-forms.png'; Name = 'nookedit-forms.png' }
+  @{ Src = 'edit-forms.png'; Name = 'nookedit-forms.png' },
+  @{ Src = 'edit-redact.png'; Name = 'nookedit-redact.png' }
 )
 
 $targetW = 1600
