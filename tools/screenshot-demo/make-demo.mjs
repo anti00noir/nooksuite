@@ -3,7 +3,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const require = createRequire(import.meta.url);
+// Resolve pdf-lib through the desktop workspace, where it is installed.
+const require = createRequire(
+  new URL('../nookedit/desktop/package.json', import.meta.url),
+);
 const {
   PDFDocument,
   StandardFonts,
