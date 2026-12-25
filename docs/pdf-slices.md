@@ -30,7 +30,7 @@ minor version while it is in the `0.x` range, and is published with its own
 | 2 | Interactive editing UX | `feat/pdf-editing-ux` | 0.3.0 | Released 2026-12-19 |
 | 3 | Page operations and inline form filling | `feat/pdf-page-ops` | 0.4.0 | Released 2026-12-20 |
 | 4 | True redaction | `feat/pdf-redaction` | 0.5.0 | Released 2026-12-23 |
-| 5 | Encryption, certificate signatures, compression, metadata | `feat/pdf-security-metadata` | 0.6.0 | Merged in #38; release pending |
+| 5 | Encryption, certificate signatures, compression, metadata | `feat/pdf-security-metadata` | 0.6.0 | Released 2026-12-25 |
 
 ### Slice 1 — Signatures (NookEdit 0.2.0)
 
@@ -331,6 +331,9 @@ Tests for this slice:
   green.
 
 ### Slice 5 — Encryption, certificate signatures, compression, metadata (NookEdit 0.6.0)
+
+Released 2026-12-25 as
+[`nookedit-v0.6.0`](https://github.com/anti00noir/nooksuite/releases/tag/nookedit-v0.6.0).
 
 Implemented on `feat/pdf-security-metadata`. This slice adds password
 protection, cryptographic PDF signing, lossless stream compression, and

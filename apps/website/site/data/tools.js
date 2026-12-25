@@ -83,7 +83,7 @@ export const tools = [
       },
       {
         label: 'NookSuite Helper (.exe)',
-        href: `${site.repo}/releases/download/nookedit-v0.5.0/nooksuite-host-setup.exe`,
+        href: `${site.repo}/releases/download/nookedit-v0.6.0/nooksuite-host-setup.exe`,
       },
       {
         label: 'Release notes',
@@ -113,9 +113,9 @@ export const tools = [
     kind: 'Desktop editor',
     tagline: 'Light-touch edits right before a file leaves your hands.',
     summary:
-      'A local-first document library for text, Markdown, PDF, images, and read-only office previews, with content-removing redaction, page insert/extract, ranged merges, inline form filling, annotations, in-place line edits, search, and unified undo/redo.',
+      'A local-first document library for text, Markdown, PDF, images, and read-only office previews, with content-removing redaction, password protection and permissions, certificate signatures, lossless compression, metadata editing, page insert/extract, ranged merges, inline form filling, annotations, in-place line edits, search, and unified undo/redo.',
     status: { label: 'Alpha', tone: 'alpha' },
-    version: '0.5.0',
+    version: '0.6.0',
     releaseState: 'published',
     platforms: ['Windows'],
     requirements: ['Windows 10/11', 'WebView2 (installed if missing)'],
@@ -138,6 +138,10 @@ export const tools = [
         body: 'Rotate, reorder, duplicate, delete, insert, and extract pages; insert blank, external-PDF, or image pages and merge files in a chosen order with page ranges; fill AcroForm fields from the panel or directly on the page; add notes, highlights, underline, strikeout, squiggly markup, ink, resizable free-text boxes, and typed, drawn, or uploaded signatures; then move, resize, edit, recolor, or delete saved annotations before saving. Redact marks areas on a page and removes intersecting text, painted paths, images, and Form XObjects from the saved PDF, scrubs intersecting annotations and widgets, and paints black boxes in their place. PDFs open in Read mode and switch to Edit for tools, inline typing, and one shared properties bar. Find (Ctrl+F) searches pages and unsaved text edits, one undo/redo stack covers page, form, annotation, text, and redaction changes, and flattening is an export option that leaves the library copy editable.',
       },
       {
+        title: 'Protected PDFs, signed and trimmed',
+        body: 'Open password-protected PDFs and keep, add, change, or remove protection with AES-256, AES-128, or explicitly opted-in RC4 and granular permissions. Sign with a PEM certificate and key or a PKCS#12 bundle as a detached PKCS#7 signature, list existing signatures, and confirm before rewriting a signed file. Recompress unfiltered and Flate streams losslessly and edit title, author, subject, keywords, creator, producer, and dates in both the Info dictionary and catalog XMP.',
+      },
+      {
         title: 'Line edits that reopen as one line',
         body: 'Click a line, type the replacement, and NookEdit covers the original with its sampled background and redraws the new text at the same baseline. A hidden Stamp marker rebuilds one editable line on reopen, so re-editing does not stack a visible copy. There is no paragraph reflow.',
       },
@@ -149,7 +153,9 @@ export const tools = [
     limits: [
       'NookEdit is an alpha, and the tagged builds target Windows first.',
       'PDF text editing is line-level; paragraph and page reflow are not offered.',
-      'XFA forms and certificate signature fields are not supported; signatures added here are visual Stamp annotations.',
+      'XFA forms are not supported. Visual signatures added here are Stamp annotations; certificate signatures are separate AcroForm signature fields placed near the lower left of the chosen page.',
+      'Password protection and certificate signing cannot be combined in one save. Certificate signatures are not updated incrementally: saving any edit rewrites the document and invalidates existing signatures, and there is no timestamp authority, revocation lookup, or trusted-root validation UI.',
+      'Metadata dates use UTC and custom XMP namespaces are not editable. Compression only rewrites unfiltered and Flate streams; combined edits with compression may still grow the file.',
       'DOCX, ODT, and XLSX are read-only; export copies the original bytes.',
       'Duplicated pages show their form widgets and saved annotations on the first copy only.',
       'Free-text boxes use Helvetica; characters outside its WinAnsi set appear as ? in the page appearance while the stored comment keeps them.',
@@ -164,16 +170,16 @@ export const tools = [
     ],
     downloads: [
       {
-        label: 'Download NookEdit 0.5.0 (installer)',
-        href: `${site.repo}/releases/download/nookedit-v0.5.0/NookEdit_0.5.0_x64-setup.exe`,
+        label: 'Download NookEdit 0.6.0 (installer)',
+        href: `${site.repo}/releases/download/nookedit-v0.6.0/NookEdit_0.6.0_x64-setup.exe`,
       },
       {
         label: 'NookSuite Helper (.exe)',
-        href: `${site.repo}/releases/download/nookedit-v0.5.0/nooksuite-host-setup.exe`,
+        href: `${site.repo}/releases/download/nookedit-v0.6.0/nooksuite-host-setup.exe`,
       },
       {
         label: 'Release notes',
-        href: `${site.repo}/releases/tag/nookedit-v0.5.0`,
+        href: `${site.repo}/releases/tag/nookedit-v0.6.0`,
       },
     ],
     install: {
