@@ -16,9 +16,10 @@ ratio and a grayscale filter in CSS).
 | `make-demo.mjs` | Rebuilds the demo library (`Harbor & Pine`) with fixed metadata, a 3-page annotated PDF, invoice, checklist, brief and PNG. |
 | `server.mjs` + `mock/index.html` | Serves a fictional client upload portal on `http://127.0.0.1:4173/` with a real `<input type="file">`. |
 | `cdp.mjs` | Minimal Chrome DevTools Protocol client used by both capture scripts. |
-| `capture-nookedit.mjs` | Captures NookEdit 0.5.0 library, Read, Edit, page-insert dialog and annotation shots over CDP port 9222. |
+| `capture-nookedit.mjs` | Captures NookEdit 0.6.0 library, Read, Edit, page-insert dialog and annotation shots over CDP port 9222. |
 | `capture-nookedit-forms.mjs` | Captures Edit mode with **Fill on page** on `Harbor-Pine-Intake.pdf`; run after a fresh launch. |
 | `capture-nookedit-redact.mjs` | Captures Edit mode with the **Redact** tool and two pending areas on `Services-Agreement.pdf`; run after a fresh launch. |
+| `capture-nookedit-security.mjs` | Captures the Password protection, Document properties, and Certificate signature dialogs on `Services-Agreement.pdf` using synthetic passwords and a generated demo certificate; run after a fresh launch. |
 | `capture-nookbin.mjs` | Opens the NookBin panel in a clean Edge profile, sends `Services-Agreement.pdf` to the mock page and captures both states over CDP port 9333. |
 | `process-shots.ps1` | Downscales the selected raw captures to 1600×1000 PNGs. |
 
@@ -59,7 +60,7 @@ timestamps so every capture looks identical.
 
 ## 2. Capture NookEdit
 
-Use the released NookEdit 0.5.0 build (or a 0.5.0 binary built from the same
+Use the released NookEdit 0.6.0 build (or a 0.6.0 binary built from the same
 source). Back up the existing settings, point `libraryPath` at the demo root,
 and launch with WebView2 remote debugging (write `settings.json` as UTF-8
 without a BOM):
@@ -94,6 +95,12 @@ For the redaction shot, relaunch NookEdit on the same demo library and run
 `node tools/screenshot-demo/capture-nookedit-redact.mjs`; it writes
 `raw/edit-redact.png` with the **Redact** tool open and two pending areas on
 `Services-Agreement.pdf`.
+
+For the security and metadata shots, relaunch NookEdit on the same demo library
+and run `node tools/screenshot-demo/capture-nookedit-security.mjs`; it writes
+`raw/edit-security.png`, `raw/edit-metadata.png`, and
+`raw/edit-certificate.png` using synthetic passwords and a generated demo
+certificate.
 
 - Run `capture-nookedit.mjs` only while the app is freshly loaded; avoid using
   CDP to click `Library` or `Import` (stale IDs / native dialogs). Kill and
@@ -182,10 +189,13 @@ Mapping:
 | `edit-pages.png` | `nookedit-pages.png` |
 | `edit-forms.png` | `nookedit-forms.png` |
 | `edit-redact.png` | `nookedit-redact.png` |
+| `edit-security.png` | `nookedit-security.png` |
+| `edit-metadata.png` | `nookedit-metadata.png` |
+| `edit-certificate.png` | `nookedit-certificate.png` |
 
 Pass `-RawDir` to read from a different capture folder. Review the resulting
 PNGs before committing: no real names, email addresses, personal paths, taskbar
-or cursor should appear, and all seven should read clearly under the gallery's
+or cursor should appear, and all ten should read clearly under the gallery's
 grayscale filter.
 
 ## Cleanup and privacy checklist
