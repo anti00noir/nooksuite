@@ -1,6 +1,6 @@
 # Deferred work
 
-Last updated: 2026-12-23
+Last updated: 2026-12-25
 
 The NookEdit UI/UX rollout (foundation, shared shell, library workspace, and
 keyboard/navigation polish) is complete. This file records the work that was
@@ -21,13 +21,36 @@ intentionally deferred or remains a known limitation.
   replacements use Helvetica and shrink to the original width down to 4 pt, and
   re-saving an edited line adds another cover/redraw layer. Paragraph and page
   reflow are not offered.
-- **Forms.** XFA forms and cryptographic signature fields are not supported.
+- **Forms.** XFA forms are not supported. Existing cryptographic signature
+  fields are not edited as AcroForm widgets; new certificate signatures are
+  created through the **Certificate** dialog.
 - **New annotations.** Sticky notes, text markup (highlight, underline,
   strikeout, and squiggly), ink, free-text boxes, and visual signatures are
   created. Signatures can be typed in bundled Caveat, drawn, or uploaded as
   PNG/JPEG, with a color and optional date stamp; saved reusable signatures live
-  in the app config directory, not the library. Replies, certificate
-  signatures, and other annotation types are not created.
+  in the app config directory, not the library. Replies and other annotation
+  types are not created.
+- **Encryption and passwords.** Protected PDFs open with a user or owner
+  password that is kept in memory for the session only and is not persisted.
+  New protection defaults to AES-256 and supports AES-128 and explicitly
+  opted-in RC4-128/RC4-40. Encryption and certificate signing cannot be
+  combined in one save. Splitting or extracting a protected document keeps its
+  active protection and password.
+- **Certificate signatures.** Signing supports a PEM certificate/key or
+  PKCS#12 bundle, an optional key passphrase, reason, location, and page, with
+  a fixed lower-left visible signature box. Saves and exports rewrite the
+  document rather than appending incremental updates, so existing signatures
+  are invalidated after confirmation. There is no timestamp authority,
+  revocation lookup, or trusted-root validation UI, and one pending certificate
+  signature is kept per save.
+- **Compression.** Compression recompresses unfiltered and Flate streams at zlib
+  level 9 and writes object streams. Other filters are left as-is, and combined
+  edits with compression may still grow the file; a compression-only save that
+  would grow keeps the original bytes.
+- **Metadata.** Title, author, subject, keywords, creator, producer, and
+  creation/modification dates are editable and written to Info and the catalog
+  XMP packet. Dates are UTC-only and custom XMP namespaces are not editable.
+  Blank fields are removed on save.
 - **Free-text appearance.** Text boxes use Helvetica and a chosen point size
   (6–72 pt, default 12 pt). Characters outside its WinAnsi set appear as `?` in
   the page appearance; the stored comment keeps the original characters.

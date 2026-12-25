@@ -4,10 +4,11 @@ Native document app built with Tauri 2, React, and TypeScript. Text and Markdown
 get a CodeMirror editor (with a Markdown preview) that preserves their encoding,
 line endings, and BOM; code and config files get syntax highlighting; HTML gets
 a sandboxed preview; CSV and TSV get a read-only table view. PDFs get a pdf.js
-viewer with page operations, AcroForm filling, note, text-markup, ink, and
-free-text annotations, and merge/split tools; images can be rotated and flipped
-on export; DOCX, ODT, and XLSX get read-only previews; and every format can be
-exported.
+viewer with page operations, AcroForm filling, redaction, password protection,
+certificate signatures, compression, metadata editing, note, text-markup, ink,
+and free-text annotations, and merge/split tools; images can be rotated and
+flipped on export; DOCX, ODT, and XLSX get read-only previews; and every format
+can be exported.
 
 The on-disk format is specified in
 [`docs/library-format.md`](../../../docs/library-format.md). The Rust
@@ -69,7 +70,17 @@ fallback used by NookBin.
      the current page with shared values and undo history. **Redact** marks
      areas on a source page by dragging; pending boxes draw in red, and saving
      or exporting removes the content under them, paints black boxes, and asks
-     for confirmation because the removed content cannot be recovered. The
+     for confirmation because the removed content cannot be recovered.
+     **Security** opens password protection and permission settings: keep,
+     remove, or add AES-256/AES-128 (or explicitly opted-in RC4) protection with
+     user and owner passwords. Password-protected PDFs ask for a password when
+     opened, keep it in memory for the session, and carry it into the next
+     reopen after saving. **Certificate** signs the saved PDF with a PEM
+     certificate/key or PKCS#12 bundle, reason, location, and page, and lists
+     existing signatures with signer details and whole-document coverage.
+     **Compress** enables lossless stream recompression and object streams, and
+     **Properties** edits Info and XMP metadata (title, author, subject,
+     keywords, creator, producer, and UTC creation/modification dates). The
      Annotations panel lists notes, text markup, ink,
      text boxes, and signatures; the Note tool places a comment, the Highlight,
      Underline, Strikeout, and Squiggly tools mark a dragged area, the Draw tool
@@ -105,8 +116,9 @@ fallback used by NookBin.
    - Other formats show metadata and an export button.
 5. **Export** — save a copy anywhere. Text and Markdown export the current
    editor contents with the same encoding and line endings as the document,
-   even before saving; PDFs export pending page, form, annotation, text, and
-   redaction edits; transformed images export the rotated or flipped result;
+   even before saving; PDFs export pending page, form, annotation, text,
+   redaction, metadata, security, compression, and certificate-signature edits;
+   transformed images export the rotated or flipped result;
    untouched images, office documents, and unknown formats copy their bytes.
    `Ctrl+Shift+S` exports a copy from any document.
 6. **Reopen** — the app opens the saved library on launch and shows what is on
@@ -143,8 +155,13 @@ Saving uses pdf.js rather than pdf-lib: an unchanged page plan writes an
 incremental update, while a page edit rebuilds the page tree with
 `extractPages()`, which preserves acroforms and outlines. Pending form values
 are baked first, and pdf-lib restores field parent links, bakes extra page
-rotations, and writes pending notes, text markup, ink, text boxes, and text
-edits afterwards. XFA forms and signature fields are not supported yet. Saved
+rotations, applies compression, metadata, security, and certificate-signature
+options, and writes pending notes, text markup, ink, text boxes, and text
+edits afterwards. Encryption and certificate signing cannot be combined in one
+save, and rewriting a signed PDF invalidates existing signatures after
+confirmation. XFA forms and existing certificate-signature fields are not
+edited as forms, though new certificate signatures are created from the
+**Certificate** dialog. Saved
 note text and annotation comments can be edited and any saved annotation
 deleted before saving; annotations can be dragged to move, text markup and text
 boxes can be resized from their corners, but note geometry cannot be resized and
@@ -264,6 +281,12 @@ The script also sets `NOOKEDIT_HEADLESS_LIBRARY_ROOT` and
   case-insensitive literal matching, the 500-hit cap, and blank queries,
 - splits the PDF fixture into a single page and a two-page part, imports one part
   through the raw-bytes command, merges both parts, and counts the pages,
+- edits PDF metadata and checks Info and XMP round-trips, protects a PDF with
+  AES-256, checks wrong-password rejection, keeps/removes/changes protection,
+  checks owner-only protection, compresses a synthetic uncompressed PDF,
+  signs with PEM and PKCS#12 certificates and verifies the ByteRange and
+  detached CMS signature, lists signatures through pdf.js, and confirms
+  encryption plus signing is rejected,
 - renders generated DOCX, ODT, and XLSX fixtures and checks the text, lists,
   tables, shared strings, dates, booleans, merged cells, and sheet tabs, then
   confirms an archive that expands past the budget is rejected,
@@ -324,9 +347,20 @@ npm run spike:headless -- --debug          # force the debug build
   or text line; `src/PdfSearchBar.tsx` — document search controls;
   `src/PdfTextPanel.tsx` — read-only review of pending text edits;
   `src/PdfRedactionPanel.tsx` — pending redaction list and warning;
+  `src/PdfPasswordDialog.tsx` — encrypted-document unlock prompt;
+  `src/PdfSecurityDialog.tsx` — protection, password, algorithm, and permission
+  settings; `src/PdfMetadataDialog.tsx` — Info/XMP metadata fields;
+  `src/PdfCertificateSignatureDialog.tsx` — PEM/PKCS#12 certificate signing and
+  signature list;
   `src/PdfSplitDialog.tsx` — split mode and range picker;
   `src/PdfMergeDialog.tsx` — library PDF picker and ordering;
   `src/lib/pdf-pages.ts` — page-plan reducer and the pdf.js save/extract path;
+  `src/lib/pdf-security.ts` — encryption settings, effective-mode resolution,
+  and sanitized encrypted-document loading;
+  `src/lib/pdf-metadata.ts` — metadata normalization, Info/XMP writing, and
+  comparison; `src/lib/pdf-compression.ts` — lossless stream compression;
+  `src/lib/pdf-cert-signatures.ts` — AcroForm signature fields, detached CMS
+  signing, ByteRange patching, and signature verification;
   `src/lib/pdf-history.ts` — snapshot recording, coalescing, undo, and redo;
   `src/lib/pdf-search.ts` — planned-page text search and match rectangles;
   `src/lib/pdf-redaction.ts` — content-stream redaction, annotation/widget

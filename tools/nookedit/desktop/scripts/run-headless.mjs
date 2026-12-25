@@ -748,6 +748,50 @@ if (report.pdfRedactionError) {
   console.error(`pdf redaction error: ${report.pdfRedactionError}`);
 }
 
+if (report.pdfSecurity) {
+  const {
+    metadataOk,
+    encryptOk,
+    keepOk,
+    removeOk,
+    changeOk,
+    ownerOnlyOk,
+    compressionOk,
+    signatureOk,
+    pkcs12Ok,
+    combinedRejected,
+    survived,
+  } = report.pdfSecurity;
+  console.log(
+    `pdf security: metadata=${metadataOk} encrypt=${encryptOk} ` +
+      `keep=${keepOk} remove=${removeOk} change=${changeOk} ` +
+      `ownerOnly=${ownerOnlyOk} compression=${compressionOk} ` +
+      `signature=${signatureOk} pkcs12=${pkcs12Ok} ` +
+      `combinedRejected=${combinedRejected} survived=${survived}`,
+  );
+  if (
+    !metadataOk ||
+    !encryptOk ||
+    !keepOk ||
+    !removeOk ||
+    !changeOk ||
+    !ownerOnlyOk ||
+    !compressionOk ||
+    !signatureOk ||
+    !pkcs12Ok ||
+    !combinedRejected ||
+    !survived
+  ) {
+    process.exitCode = 1;
+    console.error('pdf security check failed');
+  }
+}
+
+if (report.pdfSecurityError) {
+  process.exitCode = 1;
+  console.error(`pdf security error: ${report.pdfSecurityError}`);
+}
+
 if (report.pdfEditing) {
   const {
     unifiedUndo,
@@ -857,6 +901,10 @@ if (report.pdfSignaturesError) {
 if (report.pdfTextEditsError) {
   process.exitCode = 1;
   console.error(`pdf text edits error: ${report.pdfTextEditsError}`);
+}
+if (report.pdfSecurityError) {
+  process.exitCode = 1;
+  console.error(`pdf security error: ${report.pdfSecurityError}`);
 }
 if (report.pdfEditingError) {
   process.exitCode = 1;

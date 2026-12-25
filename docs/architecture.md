@@ -220,7 +220,7 @@ than another branch in the viewer.
   strokes as `InkList` paths, and the Text box tool creates a `FreeText` rect
   whose text is typed in the panel and drawn as an HTML box at the chosen point
   size. The signature tool opens a dialog for a saved signature or a new typed
-  (bundled Caveat, subset with `@pdf-lib/fontkit`), drawn, or PNG/JPEG-uploaded
+  (bundled Caveat, subset with `@cantoo/fontkit`), drawn, or PNG/JPEG-uploaded
   one, with a color and optional date stamp; placing it on the page creates a
   visible `Stamp` annotation whose appearance stream holds the image XObject or
   Caveat text, plus a hidden `Stamp` marker whose `/Contents` JSON stores the
@@ -322,7 +322,38 @@ than another branch in the viewer.
   per file (`parsePageRangeList()`, empty meaning every page, written order and
   repeats preserved). All three leave the originals untouched; because they use
   pdf-lib page copies, document-level outlines and AcroForm definitions do not
-  carry into the new files.
+  carry into the new files. Split and extract accept the resolved encryption
+  and source password so a protected document's parts stay protected.
+  Password protection, certificate signatures, compression, and metadata are
+  defined in `lib/pdf-security.ts`, `lib/pdf-cert-signatures.ts`,
+  `lib/pdf-compression.ts`, and `lib/pdf-metadata.ts` and passed to
+  `buildEditedPdfBytes()` through an optional trailing `PdfBuildOptions`
+  object (`metadata`, `security`, `sourcePassword`, `sourceEncrypted`,
+  `compression`, `certificateSignatures`), leaving positional callers
+  unchanged. Encrypted sources load through `loadSanitizedPdfDocument()`: raw
+  parse to remember `Info`, `ID`, and the encryption object number, password
+  parse, remove pdf.js xref/encryption artifacts, restore `Info`/`ID`, and drop
+  `/Encrypt` before edits. The viewer keeps the password in memory for the
+  session only; pdf.js `onPassword` tries the saved or empty password once,
+  then shows `PdfPasswordDialog` and reports cancellation as an error. Effective
+  security resolves `unchanged`, `protect`, and `remove` modes, re-encrypting
+  an unchanged encrypted source with AES-256 using the session password,
+  refusing weak RC4 without explicit opt-in, and rejecting encryption combined
+  with certificate signing in one save.
+  Metadata writes explicit UTF-16 Info strings and `D:YYYYMMDDHHmmSSZ` dates
+  plus a Flate catalog XMP packet, removing blank fields so cleared values do
+  not linger. Compression recompresses unfiltered and `/FlateDecode` streams
+  with zlib level 9 when smaller, skips `/XRef` and `/ObjStm`, and returns the
+  original bytes when a compression-only rewrite would grow the file.
+  Certificate signatures create an AcroForm `/Sig` field and widget with a
+  visible Flate Helvetica appearance, add it to the page `/Annots` and AcroForm
+  `/Fields` with `/SigFlags 3`, use `/Adobe.PPKLite` and detached
+  `/adbe.pkcs7.detached`, save a placeholder `/ByteRange` and zero `/Contents`
+  slot, patch the ByteRange after serialization, and write a SHA-256 CMS
+  signature built with `node-forge` from a PEM certificate/key (with optional
+  passphrase) or PKCS#12 bundle. Existing signatures are read through pdf.js
+  `getSignatures()`/`getSignatureData()`, and rewriting a signed PDF asks for
+  confirmation because saves are not incremental.
   Inline form filling places native inputs, textareas, checkboxes, radios, and
   selects over the current page at each widget's PDF-space rectangle from
   `readFormFields()`; values and the unified undo stack are shared with the
@@ -401,8 +432,14 @@ pages have no text layer until saved), not raw PDF
 streams or OCR, so scanned image-only pages have no matches. It is a
 case-insensitive literal substring search capped at 500 hits, and match
 rectangles are estimated in proportion to the text-line box.
-Replies and other annotation types are not created. XFA forms and
-cryptographic signature fields are not supported. When a page is duplicated,
+Replies and other annotation types are not created. XFA forms and editing
+existing cryptographic signature fields as form widgets are not supported;
+certificate signatures are created through the **Certificate** dialog, cannot
+be combined with password protection in the same save, use a fixed lower-left
+placement, and are invalidated by any later rewrite. There is no timestamp
+authority, revocation check, or trusted-root UI. Password protection defaults
+to AES-256 (AES-128 and explicitly opted-in RC4 are available), and metadata
+dates are UTC-only. When a page is duplicated,
 its widgets and its already-saved annotations are presented on the first copy
 only, even though the rewritten PDF contains both copies. Page edits rebuild
 the document through pdf.js, so catalog features that `extractPages()` does not

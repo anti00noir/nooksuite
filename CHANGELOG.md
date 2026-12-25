@@ -62,6 +62,63 @@ not auto-update.
 
 ## NookEdit
 
+### 0.6.0 — 2026-12-25
+
+The security and metadata slice. NookEdit can open password-protected PDFs,
+add, change, or remove password protection, sign with a certificate, compress
+streams, and edit document metadata.
+
+#### Added
+
+- **Open protected PDFs.** A password dialog accepts the user or owner password
+  when the saved session password or an empty password does not open the file,
+  explains when a password is wrong, and keeps the password only for the
+  current session. Saving carries the chosen protection password into the next
+  reopen.
+- **Security dialog.** The PDF toolbar gains **Security** for keeping,
+  removing, or changing protection. Protection uses AES-256 by default, offers
+  AES-128 for older viewers, and requires an explicit weak-cryptography opt-in
+  for RC4. User and owner passwords are required for new protection, and
+  permission checkboxes control printing, changing, copying, annotating, form
+  filling, accessibility extraction, and page assembly. Removing protection asks
+  for confirmation.
+- **Certificate signatures.** The PDF toolbar gains **Certificate** for signing
+  with a PEM certificate and private key or a PKCS#12 bundle, an optional key
+  passphrase, reason, location, and page. The signature is a detached PKCS#7
+  CMS signature over a visible signature field and appearance. Existing
+  signatures are listed with signer details, signing time, and whether they
+  still cover the whole document; changing, saving, or exporting a signed PDF
+  warns that existing signatures will be invalidated.
+- **Lossless compression.** A **Compress** toggle recompresses unfiltered and
+  Flate streams at the highest zlib level when that makes them smaller and
+  writes object streams. A compression-only save that would grow the file keeps
+  the original bytes.
+- **Metadata editing.** The PDF toolbar gains **Properties** for editing title,
+  author, subject, keywords, creator, producer, creation date, and modification
+  date. Values are written to both the Info dictionary and catalog XMP, and
+  cleared fields are removed.
+
+#### Changed
+
+- Splitting or extracting a protected PDF keeps the current encryption and
+  password on each new document.
+- PDFs with certificate signatures or active encryption are handled safely on
+  save: encryption and signing cannot be combined in one save, and rewriting a
+  signed document requires confirmation.
+- Typed visual signatures use `@cantoo/fontkit` to match the updated pdf-lib
+  fork.
+
+#### Known limits
+
+- Password protection and certificate signing cannot be combined in one save.
+- Certificate signatures are not updated incrementally. Any save or export that
+  rewrites the file invalidates existing signatures. There is no timestamp
+  authority, revocation lookup, or trusted-root validation UI, and the visible
+  signature box uses a fixed lower-left placement on the chosen page.
+- Metadata dates are edited in UTC, and custom XMP namespaces are not editable.
+- Compression only touches unfiltered and Flate streams. Other filters are left
+  as-is, and combined edits with compression may still grow the file.
+
 ### 0.5.0 — 2026-12-23
 
 The true redaction slice. Redaction removes the content under each marked area

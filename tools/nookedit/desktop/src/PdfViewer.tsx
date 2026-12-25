@@ -21,13 +21,17 @@ import type {
 
 import { ConfirmDialog } from './ConfirmDialog';
 import { PdfAnnotationPanel } from './PdfAnnotationPanel';
+import { PdfCertificateSignatureDialog } from './PdfCertificateSignatureDialog';
 import { PdfExtractDialog } from './PdfExtractDialog';
 import { PdfFormOverlay } from './PdfFormOverlay';
 import { PdfFormPanel } from './PdfFormPanel';
 import { PdfInsertDialog } from './PdfInsertDialog';
+import { PdfMetadataDialog } from './PdfMetadataDialog';
+import { PdfPasswordDialog } from './PdfPasswordDialog';
 import { PdfPropertiesBar } from './PdfPropertiesBar';
 import { PdfRedactionPanel } from './PdfRedactionPanel';
 import { PdfSearchBar } from './PdfSearchBar';
+import { PdfSecurityDialog } from './PdfSecurityDialog';
 import { PdfSplitDialog } from './PdfSplitDialog';
 import { PdfTextPanel } from './PdfTextPanel';
 import { SignatureDialog } from './SignatureDialog';
@@ -141,6 +145,23 @@ import {
   viewportRectToPdf,
   type PdfRedactionMark,
 } from './lib/pdf-redaction';
+import {
+  pdfMetadataEqual,
+  pdfMetadataFromInfo,
+  EMPTY_PDF_METADATA,
+  type PdfMetadata,
+} from './lib/pdf-metadata';
+import {
+  clonePdfSecuritySettings,
+  effectivePdfEncryption,
+  EMPTY_PDF_SECURITY_SETTINGS,
+  type PdfSecuritySettings,
+} from './lib/pdf-security';
+import {
+  readPdfSignatures,
+  type PdfCertificateSignatureRequest,
+  type PdfSignatureSummary,
+} from './lib/pdf-cert-signatures';
 import { searchPdfText, type PdfSearchHit } from './lib/pdf-search';
 import {
   applyTextEdits,
@@ -208,8 +229,8 @@ export type PdfViewerHandle = {
   isDirty: () => boolean;
   save: () => Promise<boolean>;
   buildBytes: (flatten?: boolean) => Promise<Uint8Array>;
-  needsRedactionConfirm: () => boolean;
-  confirmRedactionExport: () => Promise<boolean>;
+  /** Confirm redaction/signature-invalidation prompts before exporting. */
+  confirmExport: (flatten: boolean) => Promise<boolean>;
 };
 
 type Props = {
@@ -313,6 +334,34 @@ export function PdfViewer({
   const [redactionConfirm, setRedactionConfirm] = useState<
     'save' | 'export' | null
   >(null);
+  const [metadata, setMetadata] = useState<PdfMetadata>({
+    ...EMPTY_PDF_METADATA,
+  });
+  const [savedMetadata, setSavedMetadata] = useState<PdfMetadata>({
+    ...EMPTY_PDF_METADATA,
+  });
+  const [metadataOpen, setMetadataOpen] = useState(false);
+  const [security, setSecurity] = useState<PdfSecuritySettings>(() =>
+    clonePdfSecuritySettings(EMPTY_PDF_SECURITY_SETTINGS),
+  );
+  const [securityOpen, setSecurityOpen] = useState(false);
+  const [pendingSecurity, setPendingSecurity] =
+    useState<PdfSecuritySettings | null>(null);
+  const [compression, setCompression] = useState(false);
+  const [certificateSignatures, setCertificateSignatures] = useState<
+    PdfCertificateSignatureRequest[]
+  >([]);
+  const [certSignOpen, setCertSignOpen] = useState(false);
+  const [existingSignatures, setExistingSignatures] = useState<
+    PdfSignatureSummary[]
+  >([]);
+  const [encrypted, setEncrypted] = useState(false);
+  const [passwordPrompt, setPasswordPrompt] = useState<{
+    incorrect: boolean;
+  } | null>(null);
+  const [signatureConfirm, setSignatureConfirm] = useState<
+    'save' | 'export' | null
+  >(null);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -324,6 +373,15 @@ export function PdfViewer({
   const redactionConfirmResolve = useRef<((ok: boolean) => void) | null>(
     null,
   );
+  const signatureConfirmResolve = useRef<((ok: boolean) => void) | null>(null);
+  const passwordUpdateRef = useRef<((value: string | Error) => void) | null>(
+    null,
+  );
+  const passwordCancelledRef = useRef(false);
+  const passwordAttemptedRef = useRef(false);
+  const sourcePasswordRef = useRef('');
+  const sourcePasswordsRef = useRef(new Map<string, string>());
+  const sessionKeyRef = useRef('');
   const historyRef = useRef<PdfHistory>(EMPTY_PDF_HISTORY);
   const editorSnapshotRef = useRef<PdfEditorSnapshot | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -362,6 +420,10 @@ export function PdfViewer({
     },
     textEdits,
     redactions,
+    metadata,
+    security,
+    compression,
+    certificateSignatures,
   };
   const planDirty = !isIdentityPlan(plan, sourcePageCount);
   const formDirty = !formValuesEqual(formValues, savedFormValues);
@@ -432,8 +494,23 @@ export function PdfViewer({
   const annotationDirty = drafts.length > 0 || savedChanges.length > 0;
   const textDirty = textEdits.length > 0;
   const redactionDirty = activeRedactions.length > 0;
+  const metadataDirty = !pdfMetadataEqual(metadata, savedMetadata);
+  const securityDirty = security.mode !== 'unchanged';
+  const compressionDirty = compression;
+  const certificateSignatureDirty = certificateSignatures.length > 0;
   const dirty =
-    planDirty || formDirty || annotationDirty || textDirty || redactionDirty;
+    planDirty ||
+    formDirty ||
+    annotationDirty ||
+    textDirty ||
+    redactionDirty ||
+    metadataDirty ||
+    securityDirty ||
+    compressionDirty ||
+    certificateSignatureDirty;
+  const encryptionActive = encrypted
+    ? security.mode !== 'remove'
+    : security.mode === 'protect';
   const pageCount = plan.length;
   const entry = plan[pageNumber - 1];
   const currentRedactions = useMemo(
@@ -641,6 +718,16 @@ export function PdfViewer({
     // would make those renders throw inside pdf.js.
     const previous = taskRef.current;
 
+    const sessionKey = `${root}:${record.id}`;
+    sessionKeyRef.current = sessionKey;
+    sourcePasswordRef.current = sourcePasswordsRef.current.get(sessionKey) ?? '';
+    const savedPassword = sourcePasswordRef.current;
+    let autoTried = false;
+    let savedTried = false;
+    passwordCancelledRef.current = false;
+    passwordAttemptedRef.current = false;
+    passwordUpdateRef.current = null;
+
     setLoading(true);
     setPdf(null);
     setActive(null);
@@ -682,6 +769,19 @@ export function PdfViewer({
     setTextDraft('');
     setRedactions([]);
     setRedactionMode(false);
+    setMetadata({ ...EMPTY_PDF_METADATA });
+    setSavedMetadata({ ...EMPTY_PDF_METADATA });
+    setMetadataOpen(false);
+    setSecurity(clonePdfSecuritySettings(EMPTY_PDF_SECURITY_SETTINGS));
+    setSecurityOpen(false);
+    setPendingSecurity(null);
+    setCompression(false);
+    setCertificateSignatures([]);
+    setCertSignOpen(false);
+    setExistingSignatures([]);
+    setEncrypted(false);
+    setPasswordPrompt(null);
+    setSignatureConfirm(null);
 
     void (async () => {
       const buffer = await api.readDocumentBytes(root, record.id);
@@ -693,6 +793,30 @@ export function PdfViewer({
       // copy and keep the source bytes out of the worker's ownership.
       task = pdfjs.getDocument({ data: bytes.slice() });
       taskRef.current = task;
+      task.onPassword = (
+        updatePassword: (value: string | Error) => void,
+        reason: number,
+      ) => {
+        if (cancelled) {
+          updatePassword(new Error('Password cancelled'));
+          return;
+        }
+        passwordUpdateRef.current = updatePassword;
+        if (!savedTried && savedPassword) {
+          savedTried = true;
+          updatePassword(savedPassword);
+          return;
+        }
+        if (!autoTried && !savedPassword) {
+          // Many protected PDFs use an empty user password with an owner
+          // password, and open without prompting. Try that once first.
+          autoTried = true;
+          updatePassword('');
+          return;
+        }
+        void reason;
+        setPasswordPrompt({ incorrect: passwordAttemptedRef.current });
+      };
 
       let document: PDFDocumentProxy;
       try {
@@ -700,6 +824,15 @@ export function PdfViewer({
       } catch (cause) {
         if (taskRef.current === task) taskRef.current = null;
         await task.destroy().catch(() => undefined);
+        if (cancelled) return;
+        if (passwordCancelledRef.current) {
+          passwordUpdateRef.current = null;
+          void previous?.destroy();
+          setLoading(false);
+          setPasswordPrompt(null);
+          onError('Password required to open this PDF.');
+          return;
+        }
         throw cause;
       }
 
@@ -710,11 +843,42 @@ export function PdfViewer({
         return;
       }
 
+      setPasswordPrompt(null);
+      passwordUpdateRef.current = null;
+
       if (previous && previous !== task) void previous.destroy();
 
       setSourcePageCount(document.numPages);
       setPdf(document);
       dispatch({ type: 'reset', pageCount: document.numPages });
+
+      try {
+        const isEncrypted = (await document.getPermissions()) !== null;
+        if (cancelled) return;
+        setEncrypted(isEncrypted);
+      } catch (cause) {
+        console.warn('Could not read PDF permissions', cause);
+      }
+
+      try {
+        const read = await document.getMetadata();
+        if (cancelled) return;
+        const info = pdfMetadataFromInfo(
+          (read.info ?? {}) as Record<string, unknown>,
+        );
+        setMetadata(info);
+        setSavedMetadata({ ...info });
+      } catch (cause) {
+        console.warn('Could not read PDF metadata', cause);
+      }
+
+      try {
+        const signatures = await readPdfSignatures(document);
+        if (cancelled) return;
+        setExistingSignatures(signatures);
+      } catch (cause) {
+        console.warn('Could not read PDF signatures', cause);
+      }
 
       try {
         const read = await readFormFields(document);
@@ -740,11 +904,13 @@ export function PdfViewer({
       if (cancelled) return;
       void previous?.destroy();
       setLoading(false);
+      setPasswordPrompt(null);
       onError(describeError(cause));
     });
 
     return () => {
       cancelled = true;
+      passwordUpdateRef.current = null;
     };
   }, [root, record.id, version, onError]);
 
@@ -1003,6 +1169,13 @@ export function PdfViewer({
       textEdits,
       flatten,
       activeRedactions,
+      {
+        metadata: metadataDirty ? metadata : null,
+        security: securityDirty ? security : null,
+        sourcePassword: sourcePasswordRef.current,
+        compression,
+        certificateSignatures,
+      },
     );
   }, [
     pdf,
@@ -1015,6 +1188,12 @@ export function PdfViewer({
     savedChanges,
     textEdits,
     activeRedactions,
+    metadataDirty,
+    metadata,
+    securityDirty,
+    security,
+    compression,
+    certificateSignatures,
   ]);
 
   function requestRedactionConfirm(action: 'save' | 'export'): Promise<boolean> {
@@ -1032,6 +1211,40 @@ export function PdfViewer({
     resolve?.(ok);
   }
 
+  function requestSignatureConfirm(action: 'save' | 'export'): Promise<boolean> {
+    return new Promise((resolve) => {
+      signatureConfirmResolve.current?.(false);
+      signatureConfirmResolve.current = resolve;
+      setSignatureConfirm(action);
+    });
+  }
+
+  function settleSignatureConfirm(ok: boolean) {
+    const resolve = signatureConfirmResolve.current;
+    signatureConfirmResolve.current = null;
+    setSignatureConfirm(null);
+    resolve?.(ok);
+  }
+
+  function submitPassword(password: string) {
+    const update = passwordUpdateRef.current;
+    if (!update) return;
+    passwordUpdateRef.current = null;
+    passwordAttemptedRef.current = true;
+    sourcePasswordRef.current = password;
+    sourcePasswordsRef.current.set(sessionKeyRef.current, password);
+    setPasswordPrompt(null);
+    update(password);
+  }
+
+  function cancelPassword() {
+    passwordCancelledRef.current = true;
+    setPasswordPrompt(null);
+    const update = passwordUpdateRef.current;
+    passwordUpdateRef.current = null;
+    update?.(new Error('Password cancelled'));
+  }
+
   const save = useCallback(async () => {
     if (
       savingRef.current ||
@@ -1039,7 +1252,11 @@ export function PdfViewer({
         !formDirty &&
         !annotationDirty &&
         !textDirty &&
-        !redactionDirty)
+        !redactionDirty &&
+        !metadataDirty &&
+        !securityDirty &&
+        !compressionDirty &&
+        !certificateSignatureDirty)
     ) {
       return false;
     }
@@ -1049,6 +1266,10 @@ export function PdfViewer({
       const confirmed = await requestRedactionConfirm('save');
       if (!confirmed) return false;
     }
+    if (existingSignatures.length > 0) {
+      const confirmed = await requestSignatureConfirm('save');
+      if (!confirmed) return false;
+    }
 
     savingRef.current = true;
     setBusy(true);
@@ -1056,6 +1277,15 @@ export function PdfViewer({
     try {
       const bytes = await buildBytes();
       const updated = await api.saveDocumentBytes(root, record.id, bytes);
+      const nextEncryption = effectivePdfEncryption(security, {
+        sourceEncrypted: encrypted,
+        sourcePassword: sourcePasswordRef.current,
+      });
+      sourcePasswordRef.current = nextEncryption?.userPassword ?? '';
+      sourcePasswordsRef.current.set(
+        sessionKeyRef.current,
+        sourcePasswordRef.current,
+      );
       onRecordUpdated(updated);
       setSourcePageCount(plan.length);
       setSavedFormValues(cloneFormValues(formValues));
@@ -1067,6 +1297,14 @@ export function PdfViewer({
       setRemovedSaved([]);
       setSavedColors({});
       setSavedDates({});
+      setSavedMetadata({ ...metadata });
+      setSecurity(clonePdfSecuritySettings(EMPTY_PDF_SECURITY_SETTINGS));
+      setCompression(false);
+      setCertificateSignatures([]);
+      setExistingSignatures([]);
+      setCertSignOpen(false);
+      setMetadataOpen(false);
+      setSecurityOpen(false);
       clearHistory();
       setSelectedId(null);
       setTool('select');
@@ -1094,7 +1332,15 @@ export function PdfViewer({
     annotationDirty,
     textDirty,
     redactionDirty,
+    metadataDirty,
+    securityDirty,
+    compressionDirty,
+    certificateSignatureDirty,
     activeRedactions,
+    existingSignatures.length,
+    encrypted,
+    security,
+    metadata,
     buildBytes,
     formValues,
     plan.length,
@@ -1110,13 +1356,30 @@ export function PdfViewer({
       const confirmed = await requestRedactionConfirm('export');
       if (!confirmed) return;
     }
+    if (existingSignatures.length > 0) {
+      const confirmed = await requestSignatureConfirm('export');
+      if (!confirmed) return;
+    }
+    if (certificateSignatures.length > 0) {
+      onError(
+        'Save or remove the queued certificate signature before splitting this PDF.',
+      );
+      return;
+    }
 
     setSplitBusy(true);
     setBusy(true);
 
     try {
+      const encryption = effectivePdfEncryption(security, {
+        sourceEncrypted: encrypted,
+        sourcePassword: sourcePasswordRef.current,
+      });
       const data = await buildBytes();
-      const parts = await splitPdfBytes(data, ranges);
+      const parts = await splitPdfBytes(data, ranges, {
+        password: encryption?.userPassword ?? '',
+        encryption,
+      });
       const base = record.name.replace(/\.pdf$/i, '');
 
       for (const part of parts) {
@@ -1168,13 +1431,30 @@ export function PdfViewer({
       const confirmed = await requestRedactionConfirm('export');
       if (!confirmed) return;
     }
+    if (existingSignatures.length > 0) {
+      const confirmed = await requestSignatureConfirm('export');
+      if (!confirmed) return;
+    }
+    if (certificateSignatures.length > 0) {
+      onError(
+        'Save or remove the queued certificate signature before extracting pages.',
+      );
+      return;
+    }
 
     setExtractBusy(true);
     setBusy(true);
 
     try {
+      const encryption = effectivePdfEncryption(security, {
+        sourceEncrypted: encrypted,
+        sourcePassword: sourcePasswordRef.current,
+      });
       const data = await buildBytes();
-      const bytes = await extractPdfPages(data, indices);
+      const bytes = await extractPdfPages(data, indices, {
+        password: encryption?.userPassword ?? '',
+        encryption,
+      });
       const base = record.name.replace(/\.pdf$/i, '');
       const created = await api.importBytes(
         root,
@@ -1200,6 +1480,8 @@ export function PdfViewer({
 
   const requestRedactionConfirmRef = useRef(requestRedactionConfirm);
   requestRedactionConfirmRef.current = requestRedactionConfirm;
+  const requestSignatureConfirmRef = useRef(requestSignatureConfirm);
+  requestSignatureConfirmRef.current = requestSignatureConfirm;
 
   useImperativeHandle(
     ref,
@@ -1210,14 +1492,27 @@ export function PdfViewer({
         drafts.length > 0 ||
         savedChanges.length > 0 ||
         textEdits.length > 0 ||
-        activeRedactions.length > 0,
+        activeRedactions.length > 0 ||
+        metadataDirty ||
+        securityDirty ||
+        compressionDirty ||
+        certificateSignatureDirty,
       save,
       buildBytes,
-      needsRedactionConfirm: () => activeRedactions.length > 0,
-      confirmRedactionExport: () =>
-        activeRedactions.length > 0
-          ? requestRedactionConfirmRef.current('export')
-          : Promise.resolve(true),
+      confirmExport: async (flatten: boolean) => {
+        if (activeRedactions.length > 0) {
+          const confirmed = await requestRedactionConfirmRef.current('export');
+          if (!confirmed) return false;
+        }
+        if (
+          existingSignatures.length > 0 &&
+          (dirty || flatten)
+        ) {
+          const confirmed = await requestSignatureConfirmRef.current('export');
+          if (!confirmed) return false;
+        }
+        return true;
+      },
     }),
     [
       plan,
@@ -1228,6 +1523,12 @@ export function PdfViewer({
       savedChanges,
       textEdits,
       activeRedactions,
+      metadataDirty,
+      securityDirty,
+      compressionDirty,
+      certificateSignatureDirty,
+      existingSignatures.length,
+      dirty,
       save,
       buildBytes,
     ],
@@ -1359,6 +1660,10 @@ export function PdfViewer({
     setSavedDates(annotations.savedDates);
     setTextEdits(snapshot.textEdits);
     setRedactions(snapshot.redactions ?? []);
+    setMetadata({ ...snapshot.metadata });
+    setSecurity(clonePdfSecuritySettings(snapshot.security));
+    setCompression(snapshot.compression ?? false);
+    setCertificateSignatures([...(snapshot.certificateSignatures ?? [])]);
     setPendingSignature(null);
     setSelectedId(null);
     setSelectedTextKey(null);
@@ -1836,6 +2141,9 @@ export function PdfViewer({
       setSignatureOpen(false);
       setPendingSignature(null);
       setRedactionMode(false);
+      setMetadataOpen(false);
+      setSecurityOpen(false);
+      setCertSignOpen(false);
       clearSelection();
     }
   }
@@ -1974,6 +2282,14 @@ export function PdfViewer({
     setRemovedSaved([]);
     setSavedColors({});
     setSavedDates({});
+    setMetadata({ ...savedMetadata });
+    setSecurity(clonePdfSecuritySettings(EMPTY_PDF_SECURITY_SETTINGS));
+    setCompression(false);
+    setCertificateSignatures([]);
+    setMetadataOpen(false);
+    setSecurityOpen(false);
+    setPendingSecurity(null);
+    setCertSignOpen(false);
     clearHistory();
     setPendingSignature(null);
     setTool('select');
@@ -2109,7 +2425,7 @@ export function PdfViewer({
             variant="ghost"
             icon={<SplitIcon />}
             onClick={() => setSplitOpen(true)}
-            disabled={!pdf || busy}
+            disabled={!pdf || busy || certificateSignatures.length > 0}
             title="Create new PDFs from pages of this document"
           >
             Split
@@ -2119,7 +2435,7 @@ export function PdfViewer({
             variant="ghost"
             icon={<ExportIcon />}
             onClick={() => setExtractOpen(true)}
-            disabled={!pdf || busy}
+            disabled={!pdf || busy || certificateSignatures.length > 0}
             title="Save selected pages from this document as a new PDF"
           >
             Extract
@@ -2238,6 +2554,58 @@ export function PdfViewer({
                   : activeRedactions.length > 0
                     ? `Redact (${activeRedactions.length})`
                     : 'Redact'}
+              </Button>
+
+              <Button
+                variant="ghost"
+                onClick={() => setMetadataOpen(true)}
+                title="Edit the PDF title, author, subject, keywords, and dates"
+                disabled={!pdf || busy}
+              >
+                Properties
+              </Button>
+
+              <Button
+                variant="ghost"
+                onClick={() => setSecurityOpen(true)}
+                title={
+                  encrypted
+                    ? 'Change or remove password protection'
+                    : 'Protect this PDF with a password'
+                }
+                disabled={!pdf || busy}
+              >
+                {encrypted ? 'Security (encrypted)' : 'Security'}
+              </Button>
+
+              <Button
+                variant="ghost"
+                icon={<SignatureIcon />}
+                onClick={() => {
+                  setMode('single');
+                  setCertSignOpen(true);
+                }}
+                title="Add a certificate-based PDF signature"
+                disabled={!pdf || busy}
+              >
+                {certificateSignatures.length > 0
+                  ? 'Certificate (queued)'
+                  : existingSignatures.length > 0
+                    ? `Certificate (${existingSignatures.length})`
+                    : 'Certificate'}
+              </Button>
+
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  pushHistory(null);
+                  setCompression((value) => !value);
+                }}
+                aria-pressed={compression}
+                title="Losslessly compress streams when saving or exporting"
+                disabled={!pdf || busy}
+              >
+                {compression ? 'Compress: on' : 'Compress'}
               </Button>
             </>
           )}
@@ -2644,6 +3012,132 @@ export function PdfViewer({
           }
           onCancel={() => settleRedactionConfirm(false)}
           onConfirm={() => settleRedactionConfirm(true)}
+        />
+      )}
+
+      {signatureConfirm && (
+        <ConfirmDialog
+          busy={false}
+          title={
+            signatureConfirm === 'save'
+              ? 'Save and invalidate existing signatures?'
+              : 'Rewrite signed PDF copy?'
+          }
+          body={`This PDF has ${
+            existingSignatures.length
+          } certificate signature${
+            existingSignatures.length === 1 ? '' : 's'
+          }. Saving ${
+            signatureConfirm === 'save'
+              ? `"${record.name}"`
+              : 'the exported copy'
+          } with edits rewrites the file and invalidates ${
+            existingSignatures.length === 1 ? 'that signature' : 'those signatures'
+          }. Have the new version signed again if signatures must stay valid.`}
+          confirmLabel={
+            signatureConfirm === 'save' ? 'Save anyway' : 'Export anyway'
+          }
+          onCancel={() => settleSignatureConfirm(false)}
+          onConfirm={() => settleSignatureConfirm(true)}
+        />
+      )}
+
+      {passwordPrompt && (
+        <PdfPasswordDialog
+          name={record.name}
+          incorrect={passwordPrompt.incorrect}
+          onUnlock={submitPassword}
+          onCancel={cancelPassword}
+        />
+      )}
+
+      {metadataOpen && (
+        <PdfMetadataDialog
+          metadata={metadata}
+          busy={busy}
+          onCancel={() => setMetadataOpen(false)}
+          onApply={(next) => {
+            setMetadataOpen(false);
+            if (pdfMetadataEqual(next, metadata)) return;
+            pushHistory(null);
+            setMetadata(next);
+            onNotice('Document properties will be updated when the PDF is saved.');
+          }}
+        />
+      )}
+
+      {securityOpen && (
+        <PdfSecurityDialog
+          name={record.name}
+          encrypted={encrypted}
+          settings={security}
+          hasSignatures={existingSignatures.length > 0}
+          busy={busy}
+          onCancel={() => setSecurityOpen(false)}
+          onApply={(next) => {
+            setSecurityOpen(false);
+            if (
+              next.mode === 'remove' &&
+              encrypted &&
+              security.mode !== 'remove'
+            ) {
+              setPendingSecurity(next);
+              return;
+            }
+            if (
+              next.mode === 'unchanged' &&
+              security.mode === 'unchanged'
+            ) {
+              return;
+            }
+            pushHistory(null);
+            setSecurity(next);
+            onNotice('Password protection will be updated when the PDF is saved.');
+          }}
+        />
+      )}
+
+      {pendingSecurity && (
+        <ConfirmDialog
+          busy={false}
+          title="Remove password protection?"
+          body={`"${record.name}" will be saved without encryption or password requirements. Anyone will be able to open the saved file.`}
+          confirmLabel="Remove protection"
+          onCancel={() => setPendingSecurity(null)}
+          onConfirm={() => {
+            const next = pendingSecurity;
+            setPendingSecurity(null);
+            pushHistory(null);
+            setSecurity(next);
+            onNotice('Protection will be removed when the PDF is saved.');
+          }}
+        />
+      )}
+
+      {certSignOpen && (
+        <PdfCertificateSignatureDialog
+          name={record.name}
+          pages={plan.map((page, index) => ({
+            key: page.key,
+            page: index + 1,
+          }))}
+          initialPageKey={entry?.key ?? plan[0]?.key ?? ''}
+          encrypted={encryptionActive}
+          existing={existingSignatures}
+          pending={certificateSignatures[0] ?? null}
+          busy={busy}
+          onCancel={() => setCertSignOpen(false)}
+          onSign={(request) => {
+            pushHistory(null);
+            setCertificateSignatures([request]);
+            onNotice(
+              'Certificate signature queued. Save or export this PDF to apply it.',
+            );
+          }}
+          onRemovePending={() => {
+            pushHistory(null);
+            setCertificateSignatures([]);
+          }}
         />
       )}
     </div>

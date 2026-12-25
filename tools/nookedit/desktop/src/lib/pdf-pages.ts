@@ -12,7 +12,7 @@ import type {
   PDFPage,
   PDFRef,
 } from 'pdf-lib';
-import fontkit from '@pdf-lib/fontkit';
+import fontkit from '@cantoo/fontkit';
 import type {
   AnnotationDraft,
   AnnotationKind,
@@ -59,6 +59,35 @@ import {
 } from './pdf-text';
 import { pdfjs } from './pdf';
 import { applyRedactions, type PdfRedactionMark } from './pdf-redaction';
+import type { PdfMetadata } from './pdf-metadata';
+import type { PdfSecuritySettings } from './pdf-security';
+import type { PdfCertificateSignatureRequest } from './pdf-cert-signatures';
+
+/**
+ * Optional save/export pipeline features. All fields are optional so existing
+ * positional callers keep working; the defaults leave the document's metadata,
+ * encryption, and stream layout unchanged unless an edit requires a rewrite.
+ */
+export type PdfBuildOptions = {
+  metadata?: PdfMetadata | null;
+  security?: PdfSecuritySettings | null;
+  /** Password that opened the source PDF; needed to rewrite encrypted files. */
+  sourcePassword?: string;
+  /** Resolved by buildEditedPdfBytes() from pdf.js when omitted. */
+  sourceEncrypted?: boolean;
+  compression?: boolean;
+  certificateSignatures?: PdfCertificateSignatureRequest[];
+};
+
+function hasPdfBuildOptions(options: PdfBuildOptions | undefined): boolean {
+  if (!options) return false;
+  return (
+    options.metadata != null ||
+    options.security != null ||
+    options.compression === true ||
+    (options.certificateSignatures?.length ?? 0) > 0
+  );
+}
 
 /**
  * A page that does not come from the document being edited.
@@ -312,10 +341,19 @@ export async function buildEditedPdfBytes(
   textEdits: PdfTextEdit[] = [],
   flatten = false,
   redactions: PdfRedactionMark[] = [],
+  options?: PdfBuildOptions,
 ): Promise<Uint8Array> {
   if (plan.length === 0) {
     throw new Error('A PDF must keep at least one page.');
   }
+
+  const sourceEncrypted =
+    options?.sourceEncrypted ?? ((await pdf.getPermissions()) !== null);
+  const resolvedOptions: PdfBuildOptions | undefined = options
+    ? { ...options, sourceEncrypted }
+    : sourceEncrypted
+      ? { sourceEncrypted }
+      : undefined;
 
   if (isIdentityPlan(plan, sourcePageCount)) {
     const bytes = await pdf.saveDocument();
@@ -324,7 +362,8 @@ export async function buildEditedPdfBytes(
       savedChanges.length === 0 &&
       textEdits.length === 0 &&
       !flatten &&
-      redactions.length === 0
+      redactions.length === 0 &&
+      !hasPdfBuildOptions(options)
     ) {
       return bytes;
     }
@@ -337,6 +376,7 @@ export async function buildEditedPdfBytes(
       textEdits,
       flatten,
       redactions,
+      resolvedOptions,
     );
   }
 
@@ -347,7 +387,10 @@ export async function buildEditedPdfBytes(
     // Persist widget values into the document first: extractPages() rebuilds
     // pages from the document tree and would otherwise drop pending edits.
     const formBytes = await pdf.saveDocument();
-    baked = pdfjs.getDocument({ data: formBytes.slice() });
+    baked = pdfjs.getDocument({
+      data: formBytes.slice(),
+      password: options?.sourcePassword,
+    });
     try {
       source = await baked.promise;
     } catch (cause) {
@@ -387,6 +430,7 @@ export async function buildEditedPdfBytes(
       textEdits,
       flatten,
       redactions,
+      resolvedOptions,
     );
   } finally {
     await baked?.destroy();
@@ -464,6 +508,7 @@ async function finalizeExtractedBytes(
   textEdits: PdfTextEdit[],
   flatten = false,
   redactions: PdfRedactionMark[] = [],
+  options?: PdfBuildOptions,
 ): Promise<Uint8Array> {
   const needsRotation = plan.some((entry) => entry.rotation !== 0);
   const needsInserts = plan.some((entry) => entry.insert !== undefined);
@@ -471,6 +516,15 @@ async function finalizeExtractedBytes(
   const needsSavedChanges = savedChanges.length > 0;
   const needsTextEdits = textEdits.length > 0;
   const needsRedactions = redactions.length > 0;
+  const needsMetadata = options?.metadata != null;
+  const needsSecurity = options?.security != null;
+  const needsCompression = options?.compression === true;
+  const certificateSignatures = options?.certificateSignatures ?? [];
+  const needsCertificateSignature = certificateSignatures.length > 0;
+  const sourceEncrypted = options?.sourceEncrypted === true;
+  if (certificateSignatures.length > 1) {
+    throw new Error('Only one certificate signature can be applied per save.');
+  }
   if (
     !needsRotation &&
     !needsInserts &&
@@ -479,7 +533,12 @@ async function finalizeExtractedBytes(
     !needsSavedChanges &&
     !needsTextEdits &&
     !flatten &&
-    !needsRedactions
+    !needsRedactions &&
+    !needsMetadata &&
+    !needsSecurity &&
+    !needsCompression &&
+    !needsCertificateSignature &&
+    !sourceEncrypted
   ) {
     return bytes;
   }
@@ -488,10 +547,18 @@ async function finalizeExtractedBytes(
   // touch a form, or change annotations, so keep it out of the viewer's
   // initial chunk.
   const pdfLib = await import('pdf-lib');
-  const document =
-    bytes.byteLength > 0
-      ? await pdfLib.PDFDocument.load(bytes)
-      : await pdfLib.PDFDocument.create();
+  let document: PDFDocument;
+  if (sourceEncrypted) {
+    const { loadSanitizedPdfDocument } = await import('./pdf-security');
+    document = await loadSanitizedPdfDocument(
+      bytes,
+      options?.sourcePassword ?? '',
+    );
+  } else if (bytes.byteLength > 0) {
+    document = await pdfLib.PDFDocument.load(bytes, { updateMetadata: false });
+  } else {
+    document = await pdfLib.PDFDocument.create();
+  }
 
   if (needsInserts) {
     await insertPlannedPages(document, plan, pdfLib);
@@ -577,7 +644,81 @@ async function finalizeExtractedBytes(
     await applyRedactions(document, plan, redactions, pdfLib);
   }
 
-  return document.save();
+  // Resolve encryption before writing so a certificate signature and
+  // encryption can be rejected before the document is signed.
+  const securityModule = await import('./pdf-security');
+  const securitySettings =
+    options?.security ?? securityModule.EMPTY_PDF_SECURITY_SETTINGS;
+  const encryption = securityModule.effectivePdfEncryption(securitySettings, {
+    sourceEncrypted,
+    sourcePassword: options?.sourcePassword ?? '',
+  });
+  if (options?.security?.mode === 'protect') {
+    const error = securityModule.validatePdfSecurity(options.security);
+    if (error) throw new Error(error);
+  }
+  if (needsCertificateSignature && encryption) {
+    throw new Error(
+      'Certificate signing cannot be combined with PDF encryption in one save. Remove protection or save without signing first.',
+    );
+  }
+
+  if (needsMetadata) {
+    const { applyPdfMetadata } = await import('./pdf-metadata');
+    await applyPdfMetadata(document, options!.metadata!);
+  }
+
+  if (needsCertificateSignature) {
+    const { addCertificateSignatureField } = await import(
+      './pdf-cert-signatures'
+    );
+    await addCertificateSignatureField(
+      document,
+      plan,
+      certificateSignatures[0],
+      pdfLib,
+    );
+  }
+
+  if (needsCompression) {
+    const { compressPdfDocument } = await import('./pdf-compression');
+    await compressPdfDocument(document);
+  }
+
+  if (encryption) {
+    securityModule.applyPdfEncryption(document, encryption);
+  }
+
+  const saved = await document.save(
+    needsCompression ? { useObjectStreams: true, rewrite: true } : undefined,
+  );
+  // Re-serializing an already compressed PDF with a different writer can grow
+  // it even when no stream was smaller, so a compression-only save keeps the
+  // original bytes instead of producing a larger file.
+  const compressionOnly =
+    needsCompression &&
+    !needsRotation &&
+    !needsInserts &&
+    !hasFormFields &&
+    !needsAnnotations &&
+    !needsSavedChanges &&
+    !needsTextEdits &&
+    !flatten &&
+    !needsRedactions &&
+    !needsMetadata &&
+    !needsSecurity &&
+    !needsCertificateSignature &&
+    !sourceEncrypted;
+  if (compressionOnly && saved.length >= bytes.byteLength) {
+    return bytes;
+  }
+  if (needsCertificateSignature) {
+    const { patchCertificateSignature } = await import(
+      './pdf-cert-signatures'
+    );
+    return patchCertificateSignature(saved, certificateSignatures[0]);
+  }
+  return saved;
 }
 
 /**

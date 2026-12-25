@@ -608,11 +608,8 @@ export function DocumentView({
     if (busy || loading) return;
 
     try {
-      if (
-        format.preview === 'pdf' &&
-        pdfRef.current?.needsRedactionConfirm()
-      ) {
-        const confirmed = await pdfRef.current.confirmRedactionExport();
+      if (format.preview === 'pdf' && pdfRef.current) {
+        const confirmed = await pdfRef.current.confirmExport(flattenPdf);
         if (!confirmed) return;
       }
 

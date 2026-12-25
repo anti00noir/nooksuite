@@ -1,3 +1,5 @@
+import type { PdfEffectiveEncryption } from './pdf-security';
+
 /**
  * Page ranges are zero-based and inclusive, matching pdf-lib's page indices.
  */
@@ -10,6 +12,39 @@ export type PdfPart = {
   range: PageRange;
   bytes: Uint8Array;
 };
+
+/**
+ * Options for copying pages out of the source PDF. When either field is set
+ * the source is read through the sanitized encrypted loader, and each new part
+ * is protected with `encryption` before it is written.
+ */
+export type PdfComposeOptions = {
+  password?: string;
+  encryption?: PdfEffectiveEncryption | null;
+};
+
+async function loadComposeSource(
+  bytes: Uint8Array,
+  options?: PdfComposeOptions,
+) {
+  const pdfLib = await import('pdf-lib');
+  if (options?.encryption || options?.password) {
+    const { loadSanitizedPdfDocument } = await import('./pdf-security');
+    return loadSanitizedPdfDocument(bytes, options.password ?? '');
+  }
+  return pdfLib.PDFDocument.load(bytes, { updateMetadata: false });
+}
+
+async function saveComposePart(
+  part: import('pdf-lib').PDFDocument,
+  options?: PdfComposeOptions,
+): Promise<Uint8Array> {
+  if (options?.encryption) {
+    const { applyPdfEncryption } = await import('./pdf-security');
+    applyPdfEncryption(part, options.encryption);
+  }
+  return part.save();
+}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -95,22 +130,21 @@ export async function pdfPageCount(bytes: Uint8Array): Promise<number> {
 export async function extractPdfPages(
   sourceBytes: Uint8Array,
   indices: number[],
+  options?: PdfComposeOptions,
 ): Promise<Uint8Array> {
   if (indices.length === 0) {
     throw new Error('Choose at least one page to extract.');
   }
 
   const pdfLib = await import('pdf-lib');
-  const source = await pdfLib.PDFDocument.load(sourceBytes, {
-    updateMetadata: false,
-  });
+  const source = await loadComposeSource(sourceBytes, options);
   const pageCount = source.getPageCount();
   const safe = indices.map((index) => clamp(index, 0, pageCount - 1));
 
   const part = await pdfLib.PDFDocument.create();
   const pages = await part.copyPages(source, safe);
   for (const page of pages) part.addPage(page);
-  return part.save();
+  return saveComposePart(part, options);
 }
 
 export type PdfMergePart = {
@@ -169,13 +203,12 @@ export async function mergePdfBytes(
 export async function splitPdfBytes(
   sourceBytes: Uint8Array,
   ranges: PageRange[],
+  options?: PdfComposeOptions,
 ): Promise<PdfPart[]> {
   if (ranges.length === 0) throw new Error('Choose at least one page range.');
 
   const pdfLib = await import('pdf-lib');
-  const source = await pdfLib.PDFDocument.load(sourceBytes, {
-    updateMetadata: false,
-  });
+  const source = await loadComposeSource(sourceBytes, options);
   const pageCount = source.getPageCount();
   const parts: PdfPart[] = [];
 
@@ -190,7 +223,7 @@ export async function splitPdfBytes(
     const pages = await part.copyPages(source, indices);
     for (const page of pages) part.addPage(page);
 
-    parts.push({ range, bytes: await part.save() });
+    parts.push({ range, bytes: await saveComposePart(part, options) });
   }
 
   return parts;
