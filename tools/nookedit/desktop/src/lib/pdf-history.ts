@@ -1,7 +1,10 @@
 import type { AnnotationDraft, PdfGeometry } from './pdf-annotations';
 import type { FormValue } from './pdf-forms';
+import type { PdfMetadata } from './pdf-metadata';
 import type { PagePlan } from './pdf-pages';
 import type { PdfRedactionMark } from './pdf-redaction';
+import type { PdfSecuritySettings } from './pdf-security';
+import type { PdfCertificateSignatureRequest } from './pdf-cert-signatures';
 import type { PdfTextEdit } from './pdf-text';
 
 export type AnnotationMove = { dx: number; dy: number };
@@ -42,6 +45,10 @@ export type PdfEditorSnapshot = {
   annotations: AnnotationEditorState;
   textEdits: PdfTextEdit[];
   redactions: PdfRedactionMark[];
+  metadata: PdfMetadata;
+  security: PdfSecuritySettings;
+  compression: boolean;
+  certificateSignatures: PdfCertificateSignatureRequest[];
 };
 
 export type PdfHistoryEntry = {

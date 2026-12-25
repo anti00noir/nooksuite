@@ -1,6 +1,6 @@
 # NookEdit PDF slices
 
-Last updated: 2026-12-23
+Last updated: 2026-12-25
 
 NookEdit's PDF work ships one slice at a time, one branch per slice, so each
 change can be reviewed, tested, and released without mixing unrelated PDF
@@ -30,7 +30,7 @@ minor version while it is in the `0.x` range, and is published with its own
 | 2 | Interactive editing UX | `feat/pdf-editing-ux` | 0.3.0 | Released 2026-12-19 |
 | 3 | Page operations and inline form filling | `feat/pdf-page-ops` | 0.4.0 | Released 2026-12-20 |
 | 4 | True redaction | `feat/pdf-redaction` | 0.5.0 | Released 2026-12-23 |
-| 5 | Encryption, certificate signatures, compression, metadata | `feat/pdf-security-metadata` | 0.6.0 | Later |
+| 5 | Encryption, certificate signatures, compression, metadata | `feat/pdf-security-metadata` | 0.6.0 | Implemented, pending release |
 
 ### Slice 1 — Signatures (NookEdit 0.2.0)
 
@@ -330,7 +330,122 @@ Tests for this slice:
   signature, text-edit, search, history, and compose headless checks remain
   green.
 
-### Slice 5 — Later (planned)
+### Slice 5 — Encryption, certificate signatures, compression, metadata (NookEdit 0.6.0)
 
-Encryption/password handling, certificate signatures, compression, and metadata
-editing.
+Implemented on `feat/pdf-security-metadata`. This slice adds password
+protection, cryptographic PDF signing, lossless stream compression, and
+document metadata editing.
+
+What ships:
+
+- **Open encrypted PDFs.** Opening a protected PDF tries the saved session
+  password or an empty user password once, then shows a password dialog for the
+  user or owner password. Wrong entries explain that the password did not open
+  the document; cancelling shows an error instead of leaving the viewer blank.
+  The password stays in memory for the session only and is carried into the
+  next reopen after a save.
+- **Password protection and permissions.** The **Security** toolbar dialog can
+  keep an encrypted document's protection, protect an unencrypted PDF with new
+  user/owner passwords and permissions, change passwords and permissions, or
+  remove protection. AES-256 is the default; AES-128 is available for older
+  viewers, and RC4-128/RC4-40 require an explicit weak-cryptography opt-in.
+  Permission checkboxes cover printing, changing, copying, annotating, form
+  filling, accessibility extraction, and page assembly. Removing protection asks
+  for confirmation.
+- **Certificate signatures.** The **Certificate** toolbar dialog signs the saved
+  PDF with a detached PKCS#7 signature using a PEM certificate and private key
+  or a PKCS#12 (.p12/.pfx) bundle, with an optional key passphrase, reason,
+  location, and page. A visible signature field and appearance are added near
+  the bottom left of the chosen page. Existing signatures are listed with their
+  signer, reason, location, signing time, and whether they still cover the whole
+  document. The dialog warns that saving rewrites the file and invalidates
+  existing signatures; saving or exporting a signed PDF after edits or
+  flattening asks for confirmation.
+- **Lossless compression.** The **Compress** toolbar toggle recompresses
+  unfiltered streams and existing Flate streams with zlib level 9 when that makes
+  them smaller, and writes the result with object streams. A compression-only
+  save that would not shrink the file keeps the original bytes.
+- **Metadata editing.** The **Properties** toolbar dialog edits title, author,
+  subject, keywords, creator, producer, creation date, and modification date.
+  Values are written to both the Info dictionary and the catalog XMP packet;
+  blank fields are removed so cleared values do not read back from stale
+  entries. Dates use UTC `YYYY-MM-DDTHH:mm` inputs.
+
+Decisions:
+
+- `buildEditedPdfBytes()` takes an optional trailing `PdfBuildOptions` object
+  (`metadata`, `security`, `sourcePassword`, `sourceEncrypted`, `compression`,
+  `certificateSignatures`) so positional callers keep working. When no options
+  are set, the original preserve-bytes path is unchanged.
+- Encrypted sources are loaded through `loadSanitizedPdfDocument()`: parse the
+  raw bytes to remember `Info`, `ID`, and the encryption object number, load
+  with the password, delete pdf.js xref/encryption artifacts left by
+  `saveDocument()` or `extractPages()`, restore `Info`/`ID`, and drop
+  `/Encrypt` from the trailer. This lets metadata, annotations, page edits, and
+  re-encryption work on encrypted documents; an untouched encrypted save
+  re-encrypts with AES-256 using the opening password (or an empty user password
+  plus a random owner password when opened with an empty password).
+- Password settings resolve through `effectivePdfEncryption()`: `unchanged`
+  keeps source encryption, `protect` applies the dialog's passwords and
+  permissions, and `remove` writes an unencrypted file. Weak RC4 is refused
+  unless explicitly allowed. Certificate signing and active encryption are
+  rejected together before saving, so users remove protection or save first.
+- Metadata writes use explicit UTF-16 hex strings and `D:YYYYMMDDHHmmSSZ` PDF
+  dates rather than pdf-lib's convenience setters, which join keywords with
+  spaces and can leave stale values. Catalog XMP is generated from the same
+  normalized fields and stored as a Flate `Metadata` stream; XML values are
+  escaped.
+- Compression modifies only unfiltered streams and `/FlateDecode` streams,
+  skips `/XRef` and `/ObjStm` streams, updates `/Filter`, `/DecodeParms`, and
+  `/Length`, and uses pdf-lib's rewrite/object-stream writer. If compression is
+  the only requested change and the rewritten file is not smaller than the
+  source, the original bytes are returned.
+- Certificate signatures are AcroForm `/Sig` fields with a widget annotation and
+  a visible Flate appearance, added to the page `/Annots` and `/AcroForm`
+  `/Fields` with `/SigFlags 3`. They use `/Adobe.PPKLite`, detached
+  `/adbe.pkcs7.detached`, a SHA-256 CMS signature built with `node-forge`, and a
+  `/ByteRange` patched after serialization by hashing the file around the
+  `/Contents` hex slot. Existing signatures are read through pdf.js
+  `getSignatures()`/`getSignatureData()`; verification in tests rebuilds the
+  signed byte spans and verifies the detached CMS and signer certificate.
+  Signer details are checked against the certificate's key, and PEM encrypted
+  keys and PKCS#12 bundles are parsed with `node-forge`.
+- Typed visual signatures still use the bundled Caveat font, now registered
+  through `@cantoo/fontkit` because the cantoo pdf-lib release expects the
+  newer fontkit `encode()` subset API.
+- One pending certificate signature is kept in memory per save, separate from
+  visual `Stamp` signatures. Splitting or extracting with a queued certificate
+  signature asks the user to save or remove it first; splitting or extracting a
+  signed encrypted document preserves the active protection on each new part.
+
+Tests for this slice:
+
+- The Tauri/WebView2 headless run exercises metadata Info and XMP round-trips
+  (including XML escaping, keywords, dates, and cleared values), AES-256
+  protection with permissions, wrong-password rejection, keep/remove/change
+  protection, owner-only protection, compression on an uncompressed synthetic
+  document, PEM and PKCS#12 certificate signing with ByteRange and detached CMS
+  verification, pdf.js signature listing, and rejection of encryption combined
+  with signing. It reports `pdfSecurity` and fails the run if any check is
+  false.
+- Type check, production build, workspace tests, Rust tests, version checks,
+  and the debug headless check cover the new dialogs, dialogs/password flow,
+  save/export confirmations, and save pipeline. Existing page, form, annotation,
+  signature, text-edit, search, history, redaction, and compose headless checks
+  remain green.
+- The unlock flow, security dialog, certificate dialog, metadata dialog, and
+  compression toggle are wired into the viewer and type-checked; the automated
+  headless run covers the underlying encryption, metadata, compression, and
+  signing paths.
+
+Known limits for this slice:
+
+- Password protection and certificate signing cannot be combined in one save.
+- Existing certificate signatures are not updated incrementally: saving any
+  edit rewrites the document and invalidates them. There is no timestamp
+  authority, revocation lookup, or trusted-root validation UI.
+- Metadata dates are UTC and custom XMP namespaces are not editable.
+- Compression only touches unfiltered and Flate streams; other filters are left
+  as-is, and combined edits with compression may grow the file.
+- The visible certificate signature box uses a fixed lower-left placement on the
+  chosen page.

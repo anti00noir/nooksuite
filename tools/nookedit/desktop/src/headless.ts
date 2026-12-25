@@ -2131,6 +2131,522 @@ export async function runHeadless(config: HeadlessConfig) {
     }
   }
 
+  // Metadata editing, encryption, lossless compression, and certificate
+  // signatures through the save pipeline used by the viewer.
+  if (config.pdfPath && config.libraryRoot) {
+    const root = config.libraryRoot;
+    try {
+      const { buildEditedPdfBytes, identityPlan } = await import(
+        './lib/pdf-pages'
+      );
+      const { normalizePdfMetadataDate } = await import('./lib/pdf-metadata');
+      type PdfMetadata = import('./lib/pdf-metadata').PdfMetadata;
+      const {
+        ALL_PDF_PERMISSIONS,
+        EMPTY_PDF_SECURITY_SETTINGS,
+        validatePdfSecurity,
+      } = await import('./lib/pdf-security');
+      const {
+        loadCertificateSigner,
+        readPdfSignatures,
+        verifyDetachedCms,
+      } = await import('./lib/pdf-cert-signatures');
+      const { pdfjs } = await import('./lib/pdf');
+      const pdfLib = await import('pdf-lib');
+
+      type PdfjsDocument = Awaited<
+        ReturnType<typeof pdfjs.getDocument>['promise']
+      >;
+      const tryOpen = async (
+        bytes: Uint8Array,
+        password?: string,
+      ): Promise<
+        | {
+            ok: true;
+            task: ReturnType<typeof pdfjs.getDocument>;
+            document: PdfjsDocument;
+          }
+        | { ok: false }
+      > => {
+        const task = pdfjs.getDocument({
+          data: bytes.slice(),
+          ...(password !== undefined ? { password } : {}),
+          verbosity: 0,
+        });
+        try {
+          const document = await task.promise;
+          return { ok: true, task, document };
+        } catch {
+          await task.destroy().catch(() => undefined);
+          return { ok: false };
+        }
+      };      const outcome = await api.importDocuments(root, [config.pdfPath]);
+      const record = outcome.imported[0];
+      if (!record) {
+        throw new Error(
+          outcome.errors[0] ?? 'The PDF fixture was not imported.',
+        );
+      }
+      const source = new Uint8Array(
+        await api.readDocumentBytes(root, record.id),
+      );
+      const sourceTask = pdfjs.getDocument({ data: source.slice() });
+      const sourcePdf = await sourceTask.promise;
+      const plan = identityPlan(sourcePdf.numPages);
+      const sourceText = latin1Bytes(source);
+      // Metadata: Info dictionary and catalog XMP should both reflect edits.
+      const metadata: PdfMetadata = {
+        title: 'Harbor & Pine <Report>',
+        author: 'Ada Lovelace',
+        subject: 'Quarterly "review"',
+        keywords: 'harbor, pine, annual',
+        creator: 'NookEdit',
+        producer: 'NookSuite',
+        creationDate: '2026-01-02T03:04',
+        modificationDate: '2026-02-03T04:05',
+      };
+      const metadataBytes = await buildEditedPdfBytes(
+        sourcePdf,
+        plan,
+        sourcePdf.numPages,
+        false,
+        [],
+        [],
+        [],
+        false,
+        [],
+        { metadata },
+      );      let metadataInfoOk = false;
+      let metadataXmpOk = false;
+      {
+        const opened = await tryOpen(metadataBytes);
+        if (opened.ok) {
+          const info = (await opened.document.getMetadata()).info as Record<
+            string,
+            unknown
+          >;
+          metadataInfoOk =
+            info.Title === metadata.title &&
+            info.Author === metadata.author &&
+            info.Subject === metadata.subject &&
+            info.Keywords === metadata.keywords &&
+            info.Creator === metadata.creator &&
+            info.Producer === metadata.producer &&
+            normalizePdfMetadataDate(info.CreationDate) ===
+              metadata.creationDate &&
+            normalizePdfMetadataDate(info.ModDate) === metadata.modificationDate;
+          await opened.task.destroy();
+        }
+        const loaded = await pdfLib.PDFDocument.load(metadataBytes, {
+          updateMetadata: false,
+        });
+        const entry = loaded.catalog.get(pdfLib.PDFName.of('Metadata'));
+        const stream =
+          entry instanceof pdfLib.PDFRef
+            ? loaded.context.lookup(entry)
+            : entry;
+        const xmp = stream ? await decodedPdfStreamText(stream) : null;
+        metadataXmpOk =
+          !!xmp &&
+          xmp.includes('Harbor &amp; Pine &lt;Report&gt;') &&
+          xmp.includes('<pdf:Keywords>harbor, pine, annual</pdf:Keywords>') &&
+          xmp.includes('<xmp:CreateDate>2026-01-02T03:04:00Z</xmp:CreateDate>') &&
+          xmp.includes('<xmp:ModifyDate>2026-02-03T04:05:00Z</xmp:ModifyDate>');
+      }      // Encryption: protect, reject a wrong password, apply permissions, keep
+      // and remove protection when editing an encrypted source, re-protect with
+      // a new password/algorithm, and allow owner-only protection.
+      const protect = {
+        ...EMPTY_PDF_SECURITY_SETTINGS,
+        mode: 'protect' as const,
+        userPassword: 'harbor-user',
+        ownerPassword: 'harbor-owner',
+        algorithm: 'AES-256' as const,
+        permissions: {
+          ...ALL_PDF_PERMISSIONS,
+          copying: false,
+          modifying: false,
+        },
+      };
+      let encryptOk = false;
+      let keepOk = false;
+      let removeOk = false;
+      let changeOk = false;
+      let ownerOnlyOk = false;
+      if (validatePdfSecurity(protect) === null) {
+        const encryptedBytes = await buildEditedPdfBytes(
+          sourcePdf,
+          plan,
+          sourcePdf.numPages,
+          false,
+          [],
+          [],
+          [],
+          false,
+          [],
+          { security: protect },
+        );
+        const hasEncrypt = latin1Bytes(encryptedBytes).includes('/Encrypt');        const wrong = await tryOpen(encryptedBytes, 'wrong-password');        const opened = await tryOpen(encryptedBytes, 'harbor-user');
+        let permissionsOk = false;
+        let pagesOk = false;
+        if (opened.ok) {
+          const permissions = await opened.document.getPermissions();
+          permissionsOk =
+            permissions !== null &&
+            permissions.has(4) &&
+            permissions.has(1024) &&
+            !permissions.has(8) &&
+            !permissions.has(16);
+          pagesOk = opened.document.numPages === sourcePdf.numPages;
+          const encryptedPlan = identityPlan(opened.document.numPages);
+
+          const keptBytes = await buildEditedPdfBytes(
+            opened.document,
+            encryptedPlan,
+            opened.document.numPages,
+            false,
+            [],
+            [],
+            [],
+            false,
+            [],
+            {
+              security: null,
+              sourcePassword: 'harbor-user',
+              metadata,
+            },
+          );
+          const removedBytes = await buildEditedPdfBytes(
+            opened.document,
+            encryptedPlan,
+            opened.document.numPages,
+            false,
+            [],
+            [],
+            [],
+            false,
+            [],
+            {
+              security: { ...EMPTY_PDF_SECURITY_SETTINGS, mode: 'remove' },
+              sourcePassword: 'harbor-user',
+            },
+          );
+          const changedBytes = await buildEditedPdfBytes(
+            opened.document,
+            encryptedPlan,
+            opened.document.numPages,
+            false,
+            [],
+            [],
+            [],
+            false,
+            [],
+            {
+              security: {
+                ...protect,
+                userPassword: 'new-user',
+                ownerPassword: 'new-owner',
+                algorithm: 'AES-128',
+              },
+              sourcePassword: 'harbor-user',
+              metadata,
+            },
+          );
+          await opened.task.destroy();
+
+          const kept = await tryOpen(keptBytes, 'harbor-user');
+          if (kept.ok) {
+            const keptInfo = (await kept.document.getMetadata()).info as Record<
+              string,
+              unknown
+            >;
+            keepOk =
+              kept.document.numPages === sourcePdf.numPages &&
+              keptInfo.Title === metadata.title;
+            await kept.task.destroy();
+          }
+
+          const removed = await tryOpen(removedBytes);
+          if (removed.ok) {
+            removeOk =
+              removed.document.numPages === sourcePdf.numPages &&
+              (await removed.document.getPermissions()) === null;
+            await removed.task.destroy();
+          }
+
+          const changed = await tryOpen(changedBytes, 'new-user');
+          if (changed.ok) {
+            const changedInfo = (await changed.document.getMetadata())
+              .info as Record<string, unknown>;
+            changeOk =
+              changed.document.numPages === sourcePdf.numPages &&
+              changedInfo.Title === metadata.title &&
+              (await changed.document.getPermissions()) !== null;
+            await changed.task.destroy();
+          }
+        }
+        encryptOk =
+          hasEncrypt && !wrong.ok && permissionsOk && pagesOk;
+
+        const ownerBytes = await buildEditedPdfBytes(
+          sourcePdf,
+          plan,
+          sourcePdf.numPages,
+          false,
+          [],
+          [],
+          [],
+          false,
+          [],
+          {
+            security: {
+              ...protect,
+              userPassword: '',
+              ownerPassword: 'owner-only',
+            },
+          },
+        );
+        const owner = await tryOpen(ownerBytes, '');
+        if (owner.ok) {
+          ownerOnlyOk =
+            owner.document.numPages === sourcePdf.numPages &&
+            latin1Bytes(ownerBytes).includes('/Encrypt');
+          await owner.task.destroy();
+        }
+      }      // Compression: an uncompressed synthetic document should shrink while
+      // keeping its text readable.
+      let compressionOk = false;
+      {
+        const synthetic = await pdfLib.PDFDocument.create();
+        const syntheticPage = synthetic.addPage([612, 792]);
+        for (let index = 0; index < 240; index += 1) {
+          syntheticPage.drawText(
+            `Repeated line ${index % 12} with extra words to make the page stream long enough to compress.`,
+            { x: 20, y: 760 - (index % 60) * 12, size: 8 },
+          );
+        }
+        const syntheticBytes = await synthetic.save({
+          useObjectStreams: false,
+        });
+        const syntheticTask = pdfjs.getDocument({
+          data: syntheticBytes.slice(),
+        });
+        const syntheticPdf = await syntheticTask.promise;
+        const syntheticPlan = identityPlan(syntheticPdf.numPages);
+        const compressedBytes = await buildEditedPdfBytes(
+          syntheticPdf,
+          syntheticPlan,
+          syntheticPdf.numPages,
+          false,
+          [],
+          [],
+          [],
+          false,
+          [],
+          { compression: true },
+        );
+        await syntheticTask.destroy();
+        const compressed = await tryOpen(compressedBytes);
+        let textOk = false;
+        if (compressed.ok) {
+          const content = await (
+            await compressed.document.getPage(1)
+          ).getTextContent();
+          textOk = content.items.some(
+            (item) =>
+              'str' in item && item.str.includes('Repeated line'),
+          );
+          await compressed.task.destroy();
+        }
+        compressionOk =
+          compressedBytes.length < syntheticBytes.length && textOk;
+      }      // Certificate signatures: sign a PDF with a self-signed RSA key, read it
+      // back through pdf.js, rebuild the signed byte spans from ByteRange, and
+      // verify the detached CMS. Also parse a PKCS#12 bundle and reject mixing
+      // encryption with signing in one save.
+      let signatureOk = false;
+      let pkcs12Ok = false;
+      let combinedRejected = false;
+      {
+        const forgeModule = (await import('node-forge')) as unknown as {
+          default?: unknown;
+        } & Record<string, unknown>;
+        const forge = (forgeModule.default ?? forgeModule) as {
+          pki: Record<string, any>;
+          pkcs12: Record<string, any>;
+          md: Record<string, any>;
+          asn1: Record<string, any>;
+          util: Record<string, any>;
+        };
+        const keys = forge.pki.rsa.generateKeyPair({
+          bits: 1024,
+          workers: 0,
+        });
+        const certificate = forge.pki.createCertificate();
+        certificate.publicKey = keys.publicKey;
+        certificate.serialNumber = '01AB';
+        certificate.validity.notBefore = new Date(Date.now() - 86_400_000);
+        certificate.validity.notAfter = new Date(
+          Date.now() + 365 * 86_400_000,
+        );
+        const attributes = [
+          { name: 'commonName', value: 'Harbor Pine Signer' },
+          { name: 'organizationName', value: 'NookSuite Test' },
+        ];
+        certificate.setSubject(attributes);
+        certificate.setIssuer(attributes);
+        certificate.sign(keys.privateKey, forge.md.sha256.create());        const certificatePem =
+          forge.pki.certificateToPem(certificate);
+        const privateKeyPem = forge.pki.privateKeyToPem(keys.privateKey);
+        const signer = await loadCertificateSigner({
+          kind: 'pem',
+          certificatePem,
+          privateKeyPem,
+        });
+        const request = {
+          id: 'headless-certificate',
+          entryKey: plan[0].key,
+          rect: [36, 36, 220, 64] as [number, number, number, number],
+          reason: 'Headless approval',
+          location: 'Harbor',
+          signer,
+        };
+        const signedBytes = await buildEditedPdfBytes(
+          sourcePdf,
+          plan,
+          sourcePdf.numPages,
+          false,
+          [],
+          [],
+          [],
+          false,
+          [],
+          { certificateSignatures: [request] },
+        );        const opened = await tryOpen(signedBytes);        if (opened.ok) {          const rawSignatures = (await opened.document.getSignatures()) as
+            | Array<{
+                id: string;
+                signerName?: string;
+                coversWholeDocument?: boolean;
+              }>
+            | null;
+          const summaries = await readPdfSignatures(opened.document);
+          const first = rawSignatures?.[0];
+          const signatureData = first
+            ? ((await opened.document.getSignatureData(first.id)) as {
+                pkcs7?: Uint8Array;
+              } | null)
+            : null;
+          const signedText = latin1Bytes(signedBytes);
+          const rangeMatch = /\/ByteRange\s*\[([^\]]+)\]/.exec(signedText);
+          const rangeValues = rangeMatch?.[1]
+            .trim()
+            .split(/\s+/)
+            .map(Number);
+          let valid = false;
+          if (
+            signatureData?.pkcs7 &&
+            rangeValues?.length === 4 &&
+            rangeValues[0] === 0 &&
+            rangeValues[2] < signedBytes.length
+          ) {
+            const [start, firstLength, secondStart] = rangeValues;
+            const signedContent = new Uint8Array(
+              firstLength + (signedBytes.length - secondStart),
+            );
+            signedContent.set(
+              signedBytes.subarray(start, start + firstLength),
+              0,
+            );
+            signedContent.set(
+              signedBytes.subarray(secondStart),
+              firstLength,
+            );
+            const verified = await verifyDetachedCms(
+              signatureData.pkcs7,
+              signedContent,
+            );
+            valid =
+              verified.valid &&
+              verified.signerName === 'Harbor Pine Signer';
+          }
+          signatureOk =
+            !!first &&
+            first.coversWholeDocument === true &&
+            first.signerName === 'Harbor Pine Signer' &&
+            summaries.length === 1 &&
+            summaries[0].coversWholeDocument &&
+            summaries[0].signerName === 'Harbor Pine Signer' &&
+            valid;
+          await opened.task.destroy();
+        }        const p12 = forge.pkcs12.toPkcs12Asn1(
+          keys.privateKey,
+          [certificate],
+          'headless-p12',
+          { algorithm: '3des' },
+        );
+        const der = forge.asn1.toDer(p12).getBytes() as string;
+        const p12Bytes = new Uint8Array(der.length);
+        for (let index = 0; index < der.length; index += 1) {
+          p12Bytes[index] = der.charCodeAt(index) & 0xff;
+        }
+        const p12Signer = await loadCertificateSigner({
+          kind: 'pkcs12',
+          data: p12Bytes,
+          passphrase: 'headless-p12',
+        });
+        pkcs12Ok = p12Signer.name === 'Harbor Pine Signer';
+
+        try {
+          await buildEditedPdfBytes(
+            sourcePdf,
+            plan,
+            sourcePdf.numPages,
+            false,
+            [],
+            [],
+            [],
+            false,
+            [],
+            {
+              security: protect,
+              certificateSignatures: [request],
+            },
+          );
+        } catch (error) {
+          combinedRejected = /cannot be combined/i.test(describeError(error));
+        }
+      }      await sourceTask.destroy();
+
+      const metadataOk = metadataInfoOk && metadataXmpOk;
+      const signaturePassed = signatureOk && pkcs12Ok && combinedRejected;
+      report.pdfSecurity = {
+        metadataOk,
+        metadataInfoOk,
+        metadataXmpOk,
+        encryptOk,
+        keepOk,
+        removeOk,
+        changeOk,
+        ownerOnlyOk,
+        compressionOk,
+        signatureOk,
+        pkcs12Ok,
+        combinedRejected,
+        sourceEncrypted: sourceText.includes('/Encrypt'),
+        survived:
+          metadataOk &&
+          encryptOk &&
+          keepOk &&
+          removeOk &&
+          changeOk &&
+          ownerOnlyOk &&
+          compressionOk &&
+          signaturePassed,
+      };
+    } catch (error) {
+      report.pdfSecurityError = describeError(error);
+    }
+  }
+
   // Exercise the unified undo/redo stack and document search helpers used by
   // read/edit mode, inline typing, and searching edited text.
   if (config.pdfPath && config.libraryRoot) {
@@ -2191,6 +2707,8 @@ export async function runHeadless(config: HeadlessConfig) {
 
       type Snapshot = import('./lib/pdf-history').PdfEditorSnapshot;
       type History = import('./lib/pdf-history').PdfHistory;
+      const { EMPTY_PDF_METADATA } = await import('./lib/pdf-metadata');
+      const { EMPTY_PDF_SECURITY_SETTINGS } = await import('./lib/pdf-security');
 
       const base: Snapshot = {
         plan,
@@ -2198,6 +2716,13 @@ export async function runHeadless(config: HeadlessConfig) {
         annotations: EMPTY_ANNOTATION_EDITOR_STATE,
         textEdits: [],
         redactions: [],
+        metadata: { ...EMPTY_PDF_METADATA },
+        security: {
+          ...EMPTY_PDF_SECURITY_SETTINGS,
+          permissions: { ...EMPTY_PDF_SECURITY_SETTINGS.permissions },
+        },
+        compression: false,
+        certificateSignatures: [],
       };
       const rotatedPlan = planReducer(
         { plan, history: [] },
