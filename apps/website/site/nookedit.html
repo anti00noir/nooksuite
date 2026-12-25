@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="color-scheme" content="dark" />
-  <meta name="description" content="NookEdit is a local-first desktop library for text, Markdown, PDF, images, and office previews, with content-removing redaction, page operations, annotations, and in-place PDF line edits." />
+  <meta name="description" content="NookEdit is a local-first desktop library for text, Markdown, PDF, images, and office previews, with content-removing redaction, password protection, certificate signatures, compression, metadata editing, page operations, annotations, and in-place PDF line edits." />
   <title>NookEdit — NookSuite</title>
   <!-- @meta -->
   <link rel="stylesheet" href="css/site.css" />
@@ -85,6 +85,16 @@
           pruned before saving. Saving, exporting, splitting, or extracting
           with pending marks asks for confirmation first.
         </p>
+        <p>
+          Protected PDFs open through a password dialog that keeps the password
+          in memory for the session. The Security dialog keeps, adds, changes,
+          or removes AES-256/AES-128 protection (with opted-in RC4) and
+          permissions, and protected splits and extracts stay protected.
+          Certificate signing writes a detached PKCS#7 CMS signature over a
+          visible signature field from a PEM key or PKCS#12 bundle. Compression
+          recompresses unfiltered and Flate streams only when smaller, and
+          Properties edits Info and catalog XMP together.
+        </p>
       </details>
 
       <details class="details">
@@ -103,11 +113,13 @@
         <p>
           The headless harness launches the built Tauri window, drives the same
           commands the UI uses, and checks page operations, form values,
-          annotations, text edits, content-removing redaction, encoding round
-          trips, office previews, and sandbox behavior. It also benchmarks a
-          100-page PDF; the Phase 0 headless run measured 87 ms for the first
-          page and about 17.5 ms per page (57 pages per second) on this machine.
-          Those numbers are a fixture result, not a universal claim.
+          annotations, text edits, content-removing redaction, metadata
+          round-trips, encryption and permissions, lossless compression,
+          certificate signature verification, encoding round trips, office
+          previews, and sandbox behavior. It also benchmarks a 100-page PDF;
+          the Phase 0 headless run measured 87 ms for the first page and about
+          17.5 ms per page (57 pages per second) on this machine. Those numbers
+          are a fixture result, not a universal claim.
         </p>
       </details>
     </section>

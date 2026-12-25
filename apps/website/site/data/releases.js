@@ -8,6 +8,30 @@
 
 export const releases = [
   {
+    id: 'nookedit-0.6.0',
+    tool: 'nookedit',
+    version: '0.6.0',
+    status: 'published',
+    publishedAt: '2026-12-25T08:06:15Z',
+    url: 'https://github.com/anti00noir/nooksuite/releases/tag/nookedit-v0.6.0',
+    summary:
+      'The security and metadata slice: open password-protected PDFs, add, change, or remove protection and permissions, sign with a certificate, recompress streams, and edit metadata.',
+    items: [
+      'Open protected PDFs with a password dialog that accepts the user or owner password and keeps the password only for the current session.',
+      'Keep, remove, or change encryption with AES-256 by default, AES-128 for older viewers, and opted-in RC4. Permission checkboxes control printing, editing, copying, annotating, form filling, accessibility extraction, and page assembly.',
+      'Sign with a PEM certificate and key or a PKCS#12 bundle as a detached PKCS#7 CMS signature, list existing signatures with signer details and validity, and confirm before rewriting a signed PDF.',
+      'Recompress unfiltered and Flate streams at zlib level 9 with object streams, keeping the original bytes when a compression-only save would not shrink the file.',
+      'Edit title, author, subject, keywords, creator, producer, and creation/modification dates in both the Info dictionary and catalog XMP.',
+      'Splitting or extracting a protected PDF keeps its encryption and password. The installer still runs the bundled helper setup, and SHA-256 checksums are published with the unsigned build.',
+    ],
+    assets: [
+      { name: 'NookEdit_0.6.0_x64-setup.exe', href: 'https://github.com/anti00noir/nooksuite/releases/download/nookedit-v0.6.0/NookEdit_0.6.0_x64-setup.exe' },
+      { name: 'nooksuite-host-setup.exe', href: 'https://github.com/anti00noir/nooksuite/releases/download/nookedit-v0.6.0/nooksuite-host-setup.exe' },
+      { name: 'SHA256SUMS.txt', href: 'https://github.com/anti00noir/nooksuite/releases/download/nookedit-v0.6.0/SHA256SUMS.txt' },
+    ],
+    checksum: '251ef966548d9ae832032c6891c4da93571db5881e863d3949e1111f18234f5e',
+  },
+  {
     id: 'nookedit-0.5.0',
     tool: 'nookedit',
     version: '0.5.0',

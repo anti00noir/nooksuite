@@ -117,6 +117,34 @@
           appearance streams are not written to the saved file.
         </p>
 
+        <h3>Encryption, signatures, and metadata on save</h3>
+        <p>
+          Opening an encrypted PDF parses the raw trailer first, captures the
+          Info/ID entries and encryption reference, reloads the document with
+          the user or owner password, and strips pdf.js&rsquo;s xref and
+          encryption artifacts before edits are applied. The save pipeline can
+          then keep, add, change, or remove protection with AES-256, AES-128,
+          or opted-in RC4 and permission flags, and it re-encrypts with the
+          chosen password. Splitting or extracting a protected PDF carries the
+          same settings to each new file.
+        </p>
+        <p>
+          Certificate signing adds an AcroForm signature field and visible
+          Flate appearance, serializes the document with a zeroed
+          <code>/Contents</code> slot, patches <code>/ByteRange</code> around
+          the hex slot, and signs the file spans with a detached SHA-256
+          PKCS#7 CMS signature built from a PEM key or PKCS#12 bundle.
+          Signature checks list existing fields and report whether each still
+          covers the whole document, so rewrites ask for confirmation.
+        </p>
+        <p>
+          Metadata edits write UTF-16 Info values and matching catalog XMP
+          dates and fields, removing cleared entries. Compression recompresses
+          unfiltered and Flate streams at zlib level 9 only when smaller and
+          writes object streams; a compression-only save that would grow the
+          file returns the original bytes.
+        </p>
+
         <h3>Page insert and range lists</h3>
         <p>
           Inserted plan entries carry a <code>PageInsert</code> (blank page,
@@ -221,8 +249,10 @@
         extraction and ranged merges, form values, inline widget geometry,
         annotations, saved signatures and flattening, text edits, the unified
         undo/redo stack and document search, content-removing PDF redaction
-        with text extraction and raw-object checks, office previews, and the
-        HTML sandbox.
+        with text extraction and raw-object checks, metadata round-trips,
+        encryption and permission handling, lossless compression, detached CMS
+        certificate signing and verification, office previews, and the HTML
+        sandbox.
       </p>
       <div class="table-wrap">
         <table class="data-table">
